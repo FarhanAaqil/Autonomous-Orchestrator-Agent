@@ -139,16 +139,31 @@ def _call_groq(command: str, allow_fallback: bool = True) -> dict:
     settings = get_settings()
     try:
         client = Groq(api_key=settings.groq_api_key)
+        options = {}
+        response_format = {"type": "json_object"}
+        if settings.router_model in ('openai/gpt-oss-20b', 'openai/gpt-oss-120b'):
+            options['reasoning_effort'] = 'low'
+            response_format = {'type': 'json_schema', 'json_schema': {
+                'name': 'agent_route', 'strict': True, 'schema': {
+                    'type': 'object', 'additionalProperties': False,
+                    'properties': {'agent': {'type': 'string', 'enum': list(SUPPORTED_AGENTS)},
+                                   'confidence': {'type': 'number', 'minimum': 0, 'maximum': 1},
+                                   'reasoning': {'type': 'string'}},
+                    'required': ['agent', 'confidence', 'reasoning'],
+                }}}
         response = client.chat.completions.create(
             model=settings.router_model,
-            response_format={"type": "json_object"},
+            response_format=response_format,
             messages=[
                 {"role": "system", "content": _build_system_prompt()},
                 {"role": "user", "content": command},
             ],
             temperature=0.0,
-            max_tokens=200,
+            max_tokens=1024,
+            **options,
         )
+        if getattr(response.choices[0], 'finish_reason', None) == 'length':
+            raise ValueError('Router response was truncated')
         raw = response.choices[0].message.content
         # Strip any markdown fences the model might add despite JSON mode
         if "```" in raw:

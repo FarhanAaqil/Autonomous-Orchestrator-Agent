@@ -93,3 +93,24 @@ def test_prompt_hash_deterministic():
 def test_offline_router_uses_task_intent_and_whole_words(command, agent):
     from orchestrator_core.core.router import _heuristic_classify
     assert _heuristic_classify(command)['agent'] == agent
+
+
+@pytest.mark.parametrize('model,strict', [('openai/gpt-oss-120b', True), ('openai/gpt-oss-20b', True), ('llama-3.3-70b-versatile', False)])
+def test_router_requests_supported_structured_output(monkeypatch, model, strict):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from orchestrator_core.core import router
+    monkeypatch.setattr(router, 'get_settings', lambda: SimpleNamespace(router_model=model, groq_api_key='fixture-key'))
+    response = SimpleNamespace(choices=[SimpleNamespace(finish_reason='stop', message=SimpleNamespace(content='{"agent":"general_chat_agent","confidence":0.9,"reasoning":"Greeting"}'))])
+    create = Mock(return_value=response)
+    monkeypatch.setattr(router, 'Groq', lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    assert router._call_groq('Hello', allow_fallback=False)['agent'] == 'general_chat_agent'
+    options = create.call_args.kwargs
+    assert options['max_tokens'] == 1024
+    if strict:
+        assert options['response_format']['json_schema']['strict'] is True
+        assert options['reasoning_effort'] == 'low'
+        assert set(options['response_format']['json_schema']['schema']['properties']['agent']['enum']) == set(router.SUPPORTED_AGENTS)
+    else:
+        assert options['response_format'] == {'type': 'json_object'}
+        assert 'reasoning_effort' not in options
