@@ -42,3 +42,28 @@ def test_scheduled_failures_do_not_log_credentials(monkeypatch, capsys):
     assert job.main() == 1
     output = capsys.readouterr().out
     assert 'private-' not in output and 'backup_failed' in output
+
+
+def test_local_backup_requires_separate_key(monkeypatch, capsys):
+    from scripts import run_local_backup
+    monkeypatch.setattr('dotenv.dotenv_values', lambda path: {})
+    monkeypatch.delenv('BACKUP_ENCRYPTION_KEY', raising=False)
+    monkeypatch.setenv('MIGRATION_DATABASE_URL', 'private-url')
+    assert run_local_backup.main() == 2
+    assert 'private-url' not in capsys.readouterr().out
+
+
+def test_local_backup_passes_private_configuration_without_logging_it(monkeypatch, tmp_path, capsys):
+    from scripts import run_local_backup
+    monkeypatch.setattr('dotenv.dotenv_values', lambda path: {})
+    monkeypatch.setenv('BACKUP_ENCRYPTION_KEY', 'private-key')
+    monkeypatch.setenv('MIGRATION_DATABASE_URL', 'private-url')
+    monkeypatch.setenv('BACKUP_DIRECTORY', str(tmp_path))
+    def fake(directory, url, key, retention):
+        assert directory == str(tmp_path) and url == 'private-url' and key == 'private-key'
+        assert retention == 30
+        return {'bytes': 100}
+    monkeypatch.setattr(job, 'run', fake)
+    assert run_local_backup.main() == 0
+    output = capsys.readouterr().out
+    assert 'private-' not in output and 'backup_completed' in output
