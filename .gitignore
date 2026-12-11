@@ -103,3 +103,7 @@ audit.md
 
 # Runtime evaluation dump runs (historical baselines preserved)
 eval/results/20261*.json
+
+# Local live evaluation checkpoints
+eval/results/development-current.json
+eval/results/live-local.json

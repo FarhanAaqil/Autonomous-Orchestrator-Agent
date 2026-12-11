@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ master, main ]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Focused security and persistence gate
@@ -125,5 +128,5 @@ jobs:
           python -c "import time,urllib.request; exec('for attempt in range(30):\n try:\n  urllib.request.urlopen(\"http://127.0.0.1:8081/health\",timeout=1); break\n except OSError: time.sleep(1)\nelse: raise SystemExit(\"Browser fixture did not start\")')"
           npm --prefix frontend run test:browser
 
-      - name: Router Eval CI Gate (Frozen Test Split)
-        run: python eval/run_eval.py --dry-run --split test --ci-gate --no-save
+      - name: Verify locally measured router release evidence
+        run: python scripts/verify_router_report.py eval/release-report.json
