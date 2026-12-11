@@ -114,3 +114,15 @@ def test_router_requests_supported_structured_output(monkeypatch, model, strict)
     else:
         assert options['response_format'] == {'type': 'json_object'}
         assert 'reasoning_effort' not in options
+
+
+def test_unavailable_model_only_suggests_a_route_even_with_zero_threshold(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from orchestrator_core.core import router
+    monkeypatch.setattr(router, 'get_settings', lambda: SimpleNamespace(router_model='openai/gpt-oss-120b', groq_api_key='fixture-key', router_confidence_threshold=0))
+    monkeypatch.setattr(router, 'Groq', Mock(side_effect=RuntimeError('invalid api key')))
+    result = router.classify('Create a repository issue', use_cache=False)
+    assert isinstance(result, ClarificationNeeded)
+    assert 'github_agent' in result.candidates
+    assert 'unavailable' in result.reasoning
