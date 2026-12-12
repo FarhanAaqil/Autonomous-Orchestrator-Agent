@@ -148,6 +148,7 @@ networks:
     ipam:
       config:
         - subnet: 172.30.90.0/24
+          ip_range: 172.30.90.128/25
   outbound: {}
 
 volumes:
