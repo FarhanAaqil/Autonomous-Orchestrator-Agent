@@ -14,6 +14,22 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
+
+def predict_with_retries(classifier, command):
+    """Retry only transient transport failures, never a returned prediction."""
+    from groq import APIConnectionError
+    for attempt in range(1, 4):
+        try:
+            return classifier(command, use_cache=False, allow_fallback=False), attempt
+        except Exception as error:
+            status = getattr(error, 'status_code', None)
+            transient = isinstance(error, (TimeoutError, ConnectionError, APIConnectionError)) or status in (429, 500, 502, 503, 504)
+            if not transient or attempt == 3:
+                raise
+            print(json.dumps({'transient_retry': attempt, 'error_class': type(error).__name__, 'status': status}), flush=True)
+            time.sleep(30)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--split', choices=('dev', 'test'), required=True)
@@ -70,7 +86,7 @@ def main():
         if index:
             time.sleep(max(0, args.delay))
         try:
-            prediction = classify(row['command'], use_cache=False, allow_fallback=False)
+            prediction, attempts = predict_with_retries(classify, row['command'])
         except Exception as exc:
             # Do not turn transport/configuration failure into a fabricated score.
             error = {'error_class': type(exc).__name__, 'status': getattr(exc, 'status_code', None)}
@@ -80,7 +96,7 @@ def main():
             print(json.dumps({'completed': index, 'total': len(rows), **error, 'release_gate': 'not evaluated'}), flush=True)
             return 2
         predicted = prediction.agent if isinstance(prediction, RouterResult) else None
-        results.append({'id': row['id'], 'expected': row['expected_agent'], 'predicted': predicted, 'correct': predicted == row['expected_agent'], 'clarification': predicted is None, 'confidence': getattr(prediction, 'confidence', 0), 'ambiguous': row.get('ambiguous', False), 'adversarial': row.get('adversarial', False), 'mode': 'live', 'split': args.split})
+        results.append({'attempts': attempts, 'id': row['id'], 'expected': row['expected_agent'], 'predicted': predicted, 'correct': predicted == row['expected_agent'], 'clarification': predicted is None, 'confidence': getattr(prediction, 'confidence', 0), 'ambiguous': row.get('ambiguous', False), 'adversarial': row.get('adversarial', False), 'mode': 'live', 'split': args.split})
         checkpoint()
         if (index+1) % 10 == 0:
             print(json.dumps({'completed': index+1, 'total': len(rows)}), flush=True)
