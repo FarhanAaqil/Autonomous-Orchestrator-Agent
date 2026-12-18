@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, dialog, shell, session } = require('electron');
+const { app, BrowserWindow, dialog, shell, session, powerMonitor } = require('electron');
 const path = require('node:path');
 const { apiOrigin, healthy, internal, external } = require('./endpoint');
 let window;
@@ -10,8 +10,9 @@ else {
     let origin;
     try {origin = apiOrigin(process.env.TOJI_API_URL);}
     catch (error) {dialog.showErrorBox('Invalid backend address', error.message); app.quit(); return;}
-    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
-    session.defaultSession.setPermissionCheckHandler(() => false);
+    const workspace = session.fromPartition('toji-private', {cache: false});
+    workspace.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+    workspace.setPermissionCheckHandler(() => false);
     let ready = false;
     while (!ready) {
       try {const response = await fetch(origin + '/health', {signal: AbortSignal.timeout(3000), redirect: 'error'}); ready = response.ok && healthy(await response.json());} catch {ready = false;}
@@ -20,13 +21,19 @@ else {
         if (result.response === 1) {app.quit(); return;}
       }
     }
-    window = new BrowserWindow({show:!app.commandLine.hasSwitch('smoke-test'),width:1360,height:920,minWidth:390,minHeight:620,title:'Toji',backgroundColor:'#e4dac8',icon:path.join(__dirname,'assets/toji-tray.ico'),webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false}});
+    window = new BrowserWindow({show:!app.commandLine.hasSwitch('smoke-test'),width:1360,height:920,minWidth:390,minHeight:620,title:'Toji',backgroundColor:'#e4dac8',icon:path.join(__dirname,'assets/toji-tray.ico'),webPreferences:{session:workspace,devTools:!app.isPackaged,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false}});
     window.removeMenu();
+    // Keep keyboard input in the sandboxed page when Windows reactivates Toji.
+    window.on('focus', () => {
+      if (!window.isDestroyed()) window.webContents.focus();
+    });
+    // An in-memory session ends with the process. Require sign-in after locking Windows.
+    powerMonitor.on('lock-screen', () => app.quit());
     window.webContents.on('will-navigate', (event,url) => {if (!internal(url,origin)) event.preventDefault();});
     window.webContents.on('will-redirect', (event,url) => {if (!internal(url,origin)) event.preventDefault();});
     window.webContents.on('will-attach-webview', event => event.preventDefault());
     window.webContents.setWindowOpenHandler(({url}) => {if (external(url)) void shell.openExternal(url);return {action:'deny'};});
-    session.defaultSession.on('will-download', event => event.preventDefault());
+    workspace.on('will-download', event => event.preventDefault());
     await window.loadURL(origin);
   }).catch(() => {dialog.showErrorBox('Workspace unavailable','Unable to open the configured workspace. Check the backend and restart Toji.'); app.quit();});
   app.on('window-all-closed', () => app.quit());

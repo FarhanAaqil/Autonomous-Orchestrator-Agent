@@ -1,7 +1,7 @@
 {
   "name": "toji-shell",
   "productName": "Toji",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Toji \u2014 Desktop presence shell for the Orchestrator Agent",
   "main": "main.js",
   "scripts": {

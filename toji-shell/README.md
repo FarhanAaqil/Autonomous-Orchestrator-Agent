@@ -24,3 +24,7 @@ not a supported runtime feature.
 On Google Drive, npm may fail writing dependencies. Build from a local disk copy
 of this directory, preserving package.json and package-lock.json, then run the
 same commands. The application itself still uses your configured backend.
+
+The desktop session uses an in-memory cookie store. Closing Toji or locking
+Windows ends the local desktop session. Sign in again after reopening.
+Background jobs continue on the server. Save unfinished drafts before locking.
