@@ -1,6 +1,7 @@
 'use strict';
-const { app, BrowserWindow, dialog, shell, session, powerMonitor } = require('electron');
+const { app, BrowserWindow, dialog, shell, session } = require('electron');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { apiOrigin, healthy, internal, external } = require('./endpoint');
 let window;
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -10,7 +11,19 @@ else {
     let origin;
     try {origin = apiOrigin(process.env.TOJI_API_URL);}
     catch (error) {dialog.showErrorBox('Invalid backend address', error.message); app.quit(); return;}
-    const workspace = session.fromPartition('toji-private', {cache: false});
+    // Cookies normally span ports. Keep each configured backend in its own profile.
+    const scope = createHash('sha256').update(origin).digest('hex');
+    const workspace = session.fromPartition('persist:toji-' + scope, {cache: false});
+    // Chromium batches writes. Commit the last login or logout even on immediate exit.
+    let flushing = false;
+    app.on('before-quit', event => {
+      if (flushing) return;
+      event.preventDefault();
+      flushing = true;
+      workspace.cookies.flushStore().catch(() => {
+        console.warn('Unable to save workspace cookies before exit.');
+      }).finally(() => app.quit());
+    });
     workspace.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
     workspace.setPermissionCheckHandler(() => false);
     let ready = false;
@@ -27,8 +40,6 @@ else {
     window.on('focus', () => {
       if (!window.isDestroyed()) window.webContents.focus();
     });
-    // An in-memory session ends with the process. Require sign-in after locking Windows.
-    powerMonitor.on('lock-screen', () => app.quit());
     window.webContents.on('will-navigate', (event,url) => {if (!internal(url,origin)) event.preventDefault();});
     window.webContents.on('will-redirect', (event,url) => {if (!internal(url,origin)) event.preventDefault();});
     window.webContents.on('will-attach-webview', event => event.preventDefault());
