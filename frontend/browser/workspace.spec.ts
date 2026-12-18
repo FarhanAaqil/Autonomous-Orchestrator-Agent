@@ -191,3 +191,27 @@ test('starter templates fill a brief without submitting work', async ({page}) =>
   await expect(page.getByLabel('Your message', {exact:true})).toHaveValue(/Ask for my experience/);
   expect(submitted).toBe(false);
 });
+
+test('resuming automation preserves keyboard input in settings and chat', async ({page}) => {
+  await login(page);
+  const token = await csrf(page);
+  await page.request.post('/system/kill-switch', {headers: {'X-CSRF-Token':token}, data:{on:true}});
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  const resume = page.getByRole('button',{name:'Resume automation',exact:true});
+  await resume.click();
+  await page.keyboard.press('Escape');
+  await expect(resume).toBeFocused();
+  await resume.click();
+  await page.getByRole('button',{name:'Confirm resume'}).click();
+  await expect(page.getByRole('button',{name:'Pause automation'})).toBeEnabled();
+  const budget = page.getByLabel('Daily accounting budget (USD)');
+  await budget.click();
+  await budget.selectText();
+  await page.keyboard.type('7');
+  await expect(budget).toHaveValue('7');
+  await page.getByRole('button',{name:'Chat',exact:true}).click();
+  const input = page.getByLabel('Your message');
+  await input.click();
+  await page.keyboard.type('Draft after resume');
+  await expect(input).toHaveValue('Draft after resume');
+});
