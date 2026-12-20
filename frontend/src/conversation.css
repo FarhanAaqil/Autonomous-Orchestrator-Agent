@@ -31,3 +31,11 @@
 .chat-panel .chat-tools button{background:transparent;border:0}
 .conversation-list{min-width:0;max-height:calc(100dvh - 225px);overflow:auto}
 @media(max-width:1100px){.chat-layout .conversation-list{max-height:160px}}
+.history-row{display:flex;gap:6px;align-items:center}
+.history-row input{width:15px;flex:none;accent-color:var(--accent)}
+.history-row button{min-width:0}
+.conversation-list summary{font-size:12px;color:var(--muted);padding:3px 0 10px}
+.conversation-list dialog{border:1px solid var(--line);border-radius:20px;background:var(--surface);color:var(--ink);max-width:min(400px,90vw);padding:24px}
+.conversation-list dialog::backdrop{background:#3e342955}
+.conversation-list dialog button{text-align:center;background:var(--raised)}
+.conversation-list dialog button[type=submit]{background:var(--accent);color:#f7ead9}

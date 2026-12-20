@@ -215,3 +215,27 @@ test('resuming automation preserves keyboard input in settings and chat', async 
   await page.keyboard.type('Draft after resume');
   await expect(input).toHaveValue('Draft after resume');
 });
+test('compose a multiline message and organize the saved conversation',async ({page}) => {
+  await login(page);
+  await page.getByRole('button',{name:'Chat',exact:true}).click();
+  const field = page.getByLabel('Your message');
+  await field.fill('test');
+  await field.press('Shift+Enter');
+  await field.pressSequentially('line two');
+  await expect(field).toHaveValue('test\nline two');
+  await field.fill('system status');
+  await field.press('Enter');
+  await expect(page.locator('.message.assistant')).toBeVisible();
+  const current = page.locator('.conversation-list button[aria-current=page]');
+  await expect(current).toBeVisible();
+  const item = page.locator('.conversation-list > div').filter({has:page.locator('button[aria-current=page]')});
+  await item.locator('summary').click();
+  await item.getByText('Rename',{exact:true}).click();
+  await page.getByLabel('Conversation title').fill('Workspace check');
+  await page.getByText('Save title').click();
+  await expect(current).toContainText('Workspace check');
+  await item.getByText('Delete',{exact:true}).click();
+  await page.getByRole('button',{name:'Delete permanently'}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Workspace check/})).toHaveCount(0);
+});

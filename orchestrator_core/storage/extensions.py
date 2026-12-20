@@ -107,3 +107,7 @@ def migrate_extensions(conn):
                 from orchestrator_core.storage.tenant_schema import install_usage_summary
                 install_usage_summary(conn)
             conn.execute('INSERT INTO application_migrations VALUES (18)')
+        if not conn.execute('SELECT 1 FROM application_migrations WHERE version=19').fetchone():
+            conn.execute('ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0')
+            conn.execute('ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
+            conn.execute('INSERT INTO application_migrations VALUES (19)')

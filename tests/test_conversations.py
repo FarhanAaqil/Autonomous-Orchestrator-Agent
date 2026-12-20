@@ -162,3 +162,16 @@ def test_dispatch_stream_endpoint(client_with_clean_db):
     assert messages[0]["role"] == "user"
     assert messages[1]["role"] == "assistant"
 
+
+def test_organize_conversations(client_with_clean_db):
+    client = client_with_clean_db
+    cid = client.post('/conversations', json={'title': 'Notes'}).json()['id']
+    path = '/conversations/' + cid
+    assert client.patch(path, json={'title': '   '}).status_code == 422
+    assert client.patch(path, json={'title': '  100% ready ', 'pinned': True}).json()['pinned']
+    assert client.get('/conversations', params={'search': '%'}).json()[0]['title'] == '100% ready'
+    assert client.patch(path, json={'archived': True}).json()['archived']
+    assert client.get('/conversations').json() == []
+    assert client.get('/conversations?archived=true').json()[0]['id'] == cid
+    assert not client.patch(path, json={'archived': False}).json()['archived']
+    assert client.patch('/conversations/missing', json={'pinned': True}).status_code == 404

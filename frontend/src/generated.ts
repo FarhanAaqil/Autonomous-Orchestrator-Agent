@@ -608,7 +608,7 @@ export interface paths {
         };
         /**
          * List Conversations
-         * @description List all conversations ordered by last updated.
+         * @description Filter by owner and title before applying pagination.
          */
         get: operations["list_conversations_conversations_get"];
         put?: never;
@@ -644,7 +644,8 @@ export interface paths {
         delete: operations["delete_conversation_conversations__conversation_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Edit Conversation */
+        patch: operations["edit_conversation_conversations__conversation_id__patch"];
         trace?: never;
     };
     "/conversations/{conversation_id}/messages": {
@@ -1467,8 +1468,22 @@ export interface components {
              */
             title?: string | null;
         };
+        /** ConversationEdit */
+        ConversationEdit: {
+            /** Archived */
+            archived?: boolean | null;
+            /** Pinned */
+            pinned?: boolean | null;
+            /** Title */
+            title?: string | null;
+        };
         /** ConversationResponse */
         ConversationResponse: {
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
             /** Created At */
             created_at: string;
             /** Id */
@@ -1478,6 +1493,11 @@ export interface components {
              * @default 0
              */
             message_count: number;
+            /**
+             * Pinned
+             * @default false
+             */
+            pinned: boolean;
             /** Title */
             title: string;
             /** Updated At */
@@ -3161,6 +3181,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                archived?: boolean;
+                search?: string;
             };
             header?: never;
             path?: never;
@@ -3270,6 +3292,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_conversation_conversations__conversation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationResponse"];
                 };
             };
             /** @description Validation Error */

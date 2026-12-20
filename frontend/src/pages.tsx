@@ -2,8 +2,9 @@ import { useResource } from './hooks';
 import logoMark from './assets/logo-mark.png';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Layers3, Plus, ArrowUp, Square, RefreshCw } from 'lucide-react';
+import { History } from './History';
 import { Reply } from './Reply'; import { drafts, dispatch, request } from './api';
-import type { Agent, Approval, Conversation, Job, Message, Page, User } from './api';
+import type { Agent, Approval, Job, Message, Page, User } from './api';
 import { Banner, Empty, PageHead, Pill } from './ui';
 export { Jobs, Approvals } from './work';
 export { Schedules, Memories, Pipelines, Evaluation, Settings } from './manage';
@@ -37,7 +38,7 @@ export function Overview({user, tick, navigate}: Props) {
   </>;
 }
 export function Chat({user,navigate}: Props) {
-  const conversations = useResource<Conversation[]>('/conversations?limit=100', []);
+  const [refresh,setRefresh] = useState(0);
   const [cid,setCid] = useState<string|null>(null);
   const [messages,setMessages] = useState<Message[]>([]);
   const [command,setCommand] = useState(() => sessionStorage.getItem('toji-starter') || drafts.get(user.id + ':new') || '');
@@ -124,7 +125,7 @@ export function Chat({user,navigate}: Props) {
       setError(op.signal.aborted ? 'Stopped waiting. Work may continue. Check saved messages before retrying.' : (e as Error).message);
     } finally {
       if (controller.current === op) {
-        controller.current = null; setBusy(false); conversations.reload();
+        controller.current = null; setBusy(false); setRefresh(n => n+1);
         input.current?.focus();
       }
     }
@@ -132,9 +133,7 @@ export function Chat({user,navigate}: Props) {
   const writable = user.role !== 'viewer';
   return <><PageHead eyebrow="CHAT" title="Conversations"><button disabled={busy} onClick={() => void load(null)}><Plus size={16}/>New conversation</button></PageHead>
     <div className="chat-layout">
-      <aside className="panel conversation-list"><h3>Your conversations</h3><Banner error={conversations.error}/>
-        {conversations.data.map(c => <button disabled={busy} aria-current={cid === c.id ? 'page' : undefined} onClick={() => void load(c.id)} key={c.id}>{c.title}<small>{c.message_count} messages</small></button>)}
-      </aside>
+      <History owner={user.id} active={cid} writable={writable} disabled={busy} refresh={refresh} open={id => void load(id)}/>
       <section className="panel chat-panel">
         <Banner error={error}/>
         <div className="transcript" aria-label="Conversation messages" ref={transcript} onScroll={e => {
