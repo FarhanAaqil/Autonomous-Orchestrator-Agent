@@ -4,7 +4,6 @@ import Markdown from 'react-markdown';
 import gfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
 import { Copy } from 'lucide-react';
-import './conversation.css';
 import { spreadsheetCell } from './spreadsheet';
 
 function CopyText({label, read}: {label: string; read: () => string}) {

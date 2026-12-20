@@ -3,12 +3,17 @@ import logoMark from './assets/logo-mark.png';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Layers3, Plus, ArrowUp, Square, RefreshCw } from 'lucide-react';
 import { History } from './History';
-import { Reply } from './Reply'; import { drafts, dispatch, request } from './api';
+import './conversation.css';
+import { drafts, dispatch, request } from './api';
 import type { Agent, Approval, Job, Message, Page, User } from './api';
 import { Banner, Empty, PageHead, Pill } from './ui';
 export { Jobs, Approvals } from './work';
 export { Schedules, Memories, Pipelines, Evaluation, Settings } from './manage';
 export type Props = {user: User; tick: number; navigate: (tab: string) => void};
+const FormattedReply = lazy(() => import('./Reply').then(module => ({default:module.Reply})));
+function Reply(props:{text:string; retry?:()=>void}) {
+  return <Suspense fallback={<p>{props.text}</p>}><FormattedReply {...props}/></Suspense>;
+}
 const Graph = lazy(() => import('./Graph'));
 export function Overview({user, tick, navigate}: Props) {
   const jobs = useResource<Page<Job>>('/jobs?limit=5', {items: [], total: 0, limit: 5, offset: 0}, tick);

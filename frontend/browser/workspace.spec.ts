@@ -219,6 +219,10 @@ test('compose a multiline message and organize the saved conversation',async ({p
   await login(page);
   await page.getByRole('button',{name:'Chat',exact:true}).click();
   const field = page.getByLabel('Your message');
+  const response = await page.request.post('/system/kill-switch', {
+    headers:{'X-CSRF-Token':await csrf(page)},data:{on:false}
+  });
+  expect(response.ok()).toBeTruthy();
   await field.fill('test');
   await field.press('Shift+Enter');
   await field.pressSequentially('line two');
