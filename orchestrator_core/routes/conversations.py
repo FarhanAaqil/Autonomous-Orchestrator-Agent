@@ -32,6 +32,14 @@ class ConversationResponse(BaseModel):
     created_at: str
     updated_at: str
     message_count: int = 0
+    pinned: bool = False
+    archived: bool = False
+
+
+class ConversationEdit(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=120)
+    pinned: Optional[bool] = None
+    archived: Optional[bool] = None
 
 
 class MessageResponse(BaseModel):
@@ -47,23 +55,27 @@ class MessageResponse(BaseModel):
 def list_conversations(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    archived: bool = False,
+    search: str = Query(default="", max_length=120),
     db: sqlite3.Connection = Depends(get_db_connection),
     owner: Optional[str] = Depends(request_owner),
 ):
-    """List all conversations ordered by last updated."""
+    """Filter by owner and title before applying pagination."""
     query = """
-        SELECT c.id, c.title, c.created_at, c.updated_at,
+        SELECT c.id, c.title, c.created_at, c.updated_at, c.pinned, c.archived,
                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) as message_count
         FROM conversations c
         WHERE COALESCE(c.user_id,'') = ?
-        ORDER BY c.updated_at DESC
+          AND c.archived = ? AND LOWER(c.title) LIKE LOWER(?) ESCAPE '!'
+        ORDER BY c.pinned DESC, c.updated_at DESC, c.id DESC
         LIMIT ? OFFSET ?
     """
-    rows = db.execute(query, (owner or '', limit, offset)).fetchall()
+    term = search.strip().replace('!', '!!').replace('%', '!%').replace('_', '!_')
+    rows = db.execute(query, (owner or '', int(archived), '%' + term + '%', limit, offset)).fetchall()
     return [
         ConversationResponse(
             id=row["id"],
-            title=row["title"],
+            title=row["title"], pinned=bool(row["pinned"]), archived=bool(row["archived"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             message_count=row["message_count"],
@@ -107,7 +119,7 @@ def get_conversation(
     """Get conversation metadata by ID."""
     row = db.execute(
         """
-        SELECT c.id, c.title, c.created_at, c.updated_at,
+        SELECT c.id, c.title, c.created_at, c.updated_at, c.pinned, c.archived,
                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) as message_count
         FROM conversations c
         WHERE c.id = ? AND COALESCE(c.user_id,'') = ?
@@ -120,7 +132,7 @@ def get_conversation(
 
     return ConversationResponse(
         id=row["id"],
-        title=row["title"],
+        title=row["title"], pinned=bool(row["pinned"]), archived=bool(row["archived"]),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         message_count=row["message_count"],
@@ -166,6 +178,26 @@ def get_conversation_messages(
     ]
 
 
+@router.patch("/{conversation_id}", response_model=ConversationResponse)
+def edit_conversation(
+    conversation_id: str,
+    change: ConversationEdit,
+    db: sqlite3.Connection = Depends(get_db_connection),
+    owner: Optional[str] = Depends(request_owner),
+):
+    title = None if change.title is None else change.title.strip()
+    if title == "":
+        raise HTTPException(422, "A conversation title cannot be blank.")
+    with db:
+        db.execute(
+            """UPDATE conversations SET title=COALESCE(?,title), pinned=COALESCE(?,pinned),
+               archived=COALESCE(?,archived) WHERE id=? AND COALESCE(user_id,'')=?""",
+            (title, None if change.pinned is None else int(change.pinned),
+             None if change.archived is None else int(change.archived), conversation_id, owner or ''),
+        )
+    return get_conversation(conversation_id, db, owner)
+
+
 @router.delete("/{conversation_id}")
 def delete_conversation(
     conversation_id: str,
@@ -178,6 +210,13 @@ def delete_conversation(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Conversation '{conversation_id}' not found")
 
     with db:
+        pending = db.execute(
+            """SELECT 1 FROM approvals WHERE session_id=? AND COALESCE(user_id,'')=?
+               AND status IN ('pending','approved','executing','submitted','outcome_unknown') LIMIT 1""",
+            (conversation_id, owner or ''),
+        ).fetchone()
+        if pending:
+            raise HTTPException(409, "Resolve outstanding actions in Approvals before deleting this conversation.")
         db.execute("UPDATE jobs SET session_id = NULL WHERE session_id = ?", (conversation_id,))
         db.execute("UPDATE memory_items SET source_session_id = NULL WHERE source_session_id = ?", (conversation_id,))
         db.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))

@@ -191,3 +191,55 @@ test('starter templates fill a brief without submitting work', async ({page}) =>
   await expect(page.getByLabel('Your message', {exact:true})).toHaveValue(/Ask for my experience/);
   expect(submitted).toBe(false);
 });
+
+test('resuming automation preserves keyboard input in settings and chat', async ({page}) => {
+  await login(page);
+  const token = await csrf(page);
+  await page.request.post('/system/kill-switch', {headers: {'X-CSRF-Token':token}, data:{on:true}});
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  const resume = page.getByRole('button',{name:'Resume automation',exact:true});
+  await resume.click();
+  await page.keyboard.press('Escape');
+  await expect(resume).toBeFocused();
+  await resume.click();
+  await page.getByRole('button',{name:'Confirm resume'}).click();
+  await expect(page.getByRole('button',{name:'Pause automation'})).toBeEnabled();
+  const budget = page.getByLabel('Daily accounting budget (USD)');
+  await budget.click();
+  await budget.selectText();
+  await page.keyboard.type('7');
+  await expect(budget).toHaveValue('7');
+  await page.getByRole('button',{name:'Chat',exact:true}).click();
+  const input = page.getByLabel('Your message');
+  await input.click();
+  await page.keyboard.type('Draft after resume');
+  await expect(input).toHaveValue('Draft after resume');
+});
+test('compose a multiline message and organize the saved conversation',async ({page}) => {
+  await login(page);
+  await page.getByRole('button',{name:'Chat',exact:true}).click();
+  const field = page.getByLabel('Your message');
+  const response = await page.request.post('/system/kill-switch', {
+    headers:{'X-CSRF-Token':await csrf(page)},data:{on:false}
+  });
+  expect(response.ok()).toBeTruthy();
+  await field.fill('test');
+  await field.press('Shift+Enter');
+  await field.pressSequentially('line two');
+  await expect(field).toHaveValue('test\nline two');
+  await field.fill('system status');
+  await field.press('Enter');
+  await expect(page.locator('.message.assistant')).toBeVisible();
+  const current = page.locator('.conversation-list button[aria-current=page]');
+  await expect(current).toBeVisible();
+  const item = page.locator('.conversation-list > div').filter({has:page.locator('button[aria-current=page]')});
+  await item.locator('summary').click();
+  await item.getByText('Rename',{exact:true}).click();
+  await page.getByLabel('Conversation title').fill('Workspace check');
+  await page.getByText('Save title').click();
+  await expect(current).toContainText('Workspace check');
+  await item.getByText('Delete',{exact:true}).click();
+  await page.getByRole('button',{name:'Delete permanently'}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Workspace check/})).toHaveCount(0);
+});

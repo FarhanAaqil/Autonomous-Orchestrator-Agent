@@ -1,7 +1,8 @@
 'use strict';
 const { app, BrowserWindow, dialog, shell, session } = require('electron');
 const path = require('node:path');
-const { apiOrigin, healthy, internal, external } = require('./endpoint');
+const { createHash } = require('node:crypto');
+const { accountExport, apiOrigin, healthy, internal, external } = require('./endpoint');
 let window;
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -10,8 +11,21 @@ else {
     let origin;
     try {origin = apiOrigin(process.env.TOJI_API_URL);}
     catch (error) {dialog.showErrorBox('Invalid backend address', error.message); app.quit(); return;}
-    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
-    session.defaultSession.setPermissionCheckHandler(() => false);
+    // Cookies normally span ports. Keep each configured backend in its own profile.
+    const scope = createHash('sha256').update(origin).digest('hex');
+    const workspace = session.fromPartition('persist:toji-' + scope, {cache: false});
+    // Chromium batches writes. Commit the last login or logout even on immediate exit.
+    let flushing = false;
+    app.on('before-quit', event => {
+      if (flushing) return;
+      event.preventDefault();
+      flushing = true;
+      workspace.cookies.flushStore().catch(() => {
+        console.warn('Unable to save workspace cookies before exit.');
+      }).finally(() => app.quit());
+    });
+    workspace.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+    workspace.setPermissionCheckHandler(() => false);
     let ready = false;
     while (!ready) {
       try {const response = await fetch(origin + '/health', {signal: AbortSignal.timeout(3000), redirect: 'error'}); ready = response.ok && healthy(await response.json());} catch {ready = false;}
@@ -20,13 +34,24 @@ else {
         if (result.response === 1) {app.quit(); return;}
       }
     }
-    window = new BrowserWindow({show:!app.commandLine.hasSwitch('smoke-test'),width:1360,height:920,minWidth:390,minHeight:620,title:'Toji',backgroundColor:'#e4dac8',icon:path.join(__dirname,'assets/toji-tray.ico'),webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false}});
+    window = new BrowserWindow({show:!app.commandLine.hasSwitch('smoke-test'),width:1360,height:920,minWidth:390,minHeight:620,title:'Toji',backgroundColor:'#e4dac8',icon:path.join(__dirname,'assets/toji-tray.ico'),webPreferences:{session:workspace,devTools:!app.isPackaged,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false}});
     window.removeMenu();
+    // Keep keyboard input in the sandboxed page when Windows reactivates Toji.
+    window.on('focus', () => {
+      if (!window.isDestroyed()) window.webContents.focus();
+    });
     window.webContents.on('will-navigate', (event,url) => {if (!internal(url,origin)) event.preventDefault();});
     window.webContents.on('will-redirect', (event,url) => {if (!internal(url,origin)) event.preventDefault();});
     window.webContents.on('will-attach-webview', event => event.preventDefault());
     window.webContents.setWindowOpenHandler(({url}) => {if (external(url)) void shell.openExternal(url);return {action:'deny'};});
-    session.defaultSession.on('will-download', event => event.preventDefault());
+    workspace.on('will-download', (event, item, source) => {
+      if (source !== window.webContents || !internal(source.getURL(), origin) || !accountExport(item, origin)) {
+        event.preventDefault();
+        return;
+      }
+      item.setSaveDialogOptions({title:'Save account export', defaultPath:'toji-account.json',
+        filters:[{name:'Account data',extensions:['json']}]});
+    });
     await window.loadURL(origin);
   }).catch(() => {dialog.showErrorBox('Workspace unavailable','Unable to open the configured workspace. Check the backend and restart Toji.'); app.quit();});
   app.on('window-all-closed', () => app.quit());

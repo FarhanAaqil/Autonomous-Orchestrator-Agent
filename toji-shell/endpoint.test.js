@@ -15,3 +15,19 @@ test('navigation and external targets stay within their allowlists', () => {
   assert.equal(internal('https://evil.example','http://127.0.0.1:8080'),false);
   for (const url of ['javascript:alert(1)','file:///tmp','https://github.com.evil.example/FarhanAaqil/orchestrator_agent']) assert.equal(external(url),false);
 });
+
+test('only accept account exports created by the workspace', () => {
+  const origin = 'http://localhost:8080';
+  const {accountExport} = require('./endpoint');
+  const item = {getURL:()=> 'blob:' + origin + '/id',getMimeType:()=> 'application/json',getFilename:()=> 'toji-account.json'};
+  assert.equal(accountExport(item, origin), true);
+  assert.equal(accountExport(item, origin+'1'), false);
+  assert.equal(accountExport({...item,getFilename:()=> 'other.exe'}, origin), false);
+});
+test('browser handoff requires the expected authorization endpoint and PKCE', () => {
+  const {authorizationTarget} = require('./endpoint');
+  const url = 'https://github.com/login/oauth/authorize?state=s&client_id=c&redirect_uri=https://fixture.example&code_challenge=x&code_challenge_method=S256';
+  assert.equal(authorizationTarget(url), true);
+  assert.equal(authorizationTarget(url.replace('github.com','github.com.example')), false);
+  assert.equal(authorizationTarget(url.replace('S256','plain')), false);
+});

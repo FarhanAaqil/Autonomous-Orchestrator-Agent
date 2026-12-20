@@ -24,3 +24,12 @@ not a supported runtime feature.
 On Google Drive, npm may fail writing dependencies. Build from a local disk copy
 of this directory, preserving package.json and package-lock.json, then run the
 same commands. The application itself still uses your configured backend.
+
+## Staying signed in
+
+Toji keeps the server-issued session cookie in your Windows profile, separately
+for each backend address and port. Closing and reopening Toji reuses a valid
+session. Locking Windows leaves the window open. The session expires eight
+hours after sign-in, even if you reopen the app. Toji does not save your
+password. Choose **Sign out** before handing your Windows session to someone
+else. Signing out, changing your password or revoking the session prevents reuse.

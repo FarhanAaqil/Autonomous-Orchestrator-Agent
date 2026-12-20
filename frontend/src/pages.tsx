@@ -1,13 +1,19 @@
 import { useResource } from './hooks';
 import logoMark from './assets/logo-mark.png';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Layers3, Plus, Send, Square, RefreshCw } from 'lucide-react';
-import { dispatch, request } from './api';
-import type { Agent, Approval, Conversation, Job, Message, Page, User } from './api';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Layers3, Plus, ArrowUp, Square, RefreshCw } from 'lucide-react';
+import { History } from './History';
+import './conversation.css';
+import { drafts, dispatch, request } from './api';
+import type { Agent, Approval, Job, Message, Page, User } from './api';
 import { Banner, Empty, PageHead, Pill } from './ui';
 export { Jobs, Approvals } from './work';
 export { Schedules, Memories, Pipelines, Evaluation, Settings } from './manage';
 export type Props = {user: User; tick: number; navigate: (tab: string) => void};
+const FormattedReply = lazy(() => import('./Reply').then(module => ({default:module.Reply})));
+function Reply(props:{text:string; retry?:()=>void}) {
+  return <Suspense fallback={<p>{props.text}</p>}><FormattedReply {...props}/></Suspense>;
+}
 const Graph = lazy(() => import('./Graph'));
 export function Overview({user, tick, navigate}: Props) {
   const jobs = useResource<Page<Job>>('/jobs?limit=5', {items: [], total: 0, limit: 5, offset: 0}, tick);
@@ -36,50 +42,139 @@ export function Overview({user, tick, navigate}: Props) {
     <section className="service-strip" aria-label="Service readiness"><span>Behind the scenes</span>{Object.entries(ready.data).map(([name, ok]) => <span key={name}><i className={ok ? 'live-dot' : 'wait-dot'}/>{name}: {ok ? 'ready' : 'unavailable'}</span>)}{ready.error && <span role="alert">Some services are unavailable. Check diagnostics in Settings.</span>}</section>
   </>;
 }
-export function Chat({user}: Props) {
-  const conversations = useResource<Conversation[]>('/conversations?limit=100', []);
-  const [cid, setCid] = useState<string | null>(null); const [messages, setMessages] = useState<Message[]>([]);
-  const [command, setCommand] = useState(() => {const value = sessionStorage.getItem('toji-starter') || ''; sessionStorage.removeItem('toji-starter'); return value;}); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  const [answer, setAnswer] = useState(''); const [clarification, setClarification] = useState('');
-  const [olderBusy, setOlderBusy] = useState(false); const [historyComplete, setHistoryComplete] = useState(false);
-  const controller = useRef<AbortController | null>(null); const end = useRef<HTMLDivElement>(null);
-  useEffect(() => () => controller.current?.abort(), []);
-  async function load(id: string) {
-    controller.current?.abort(); setCid(id); setError(''); setAnswer(''); setClarification(''); setHistoryComplete(false);
-    try {setMessages(await request<Message[]>('/conversations/' + id + '/messages?limit=500'));}
-    catch (e) {setError((e as Error).message);}
+export function Chat({user,navigate}: Props) {
+  const [refresh,setRefresh] = useState(0);
+  const [cid,setCid] = useState<string|null>(null);
+  const [messages,setMessages] = useState<Message[]>([]);
+  const [command,setCommand] = useState(() => sessionStorage.getItem('toji-starter') || drafts.get(user.id + ':new') || '');
+  const [busy,setBusy] = useState(false);
+  const [loading,setLoading] = useState(false);
+  const [error,setError] = useState('');
+  const [answer,setAnswer] = useState('');
+  const [approval,setApproval] = useState('');
+  const [historyComplete,setHistoryComplete] = useState(false);
+  const controller = useRef<AbortController|null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const [away,setAway] = useState(false);
+  const key = user.id + ':' + (cid || 'new');
+  function edit(value: string) {
+    setCommand(value);
+    if (value) drafts.set(key,value); else drafts.delete(key);
+  }
+  useEffect(() => {
+    sessionStorage.removeItem('toji-starter');
+    return () => {controller.current?.abort(); controller.current = null;};
+  }, []);
+  useLayoutEffect(() => {
+    if (!input.current) return;
+    input.current.style.height = 'auto';
+    input.current.style.height = input.current.scrollHeight + 'px';
+  },[command]);
+  function latest() {
+    const area = transcript.current;
+    if (area) area.scrollTop = area.scrollHeight;
+    follow.current = true;
+    setAway(false);
+  }
+  useLayoutEffect(() => {if (follow.current) latest();},[messages,answer]);
+  function history(id:string, signal:AbortSignal, offset=0) {
+    return request<Message[]>('/conversations/' + encodeURIComponent(id) + '/messages?limit=500&offset=' + offset,'GET',undefined,signal);
+  }
+  async function load(id:string|null,older=false) {
+    controller.current?.abort();
+    const op = new AbortController();
+    controller.current = op;
+    setError(''); setLoading(true);
+    try {
+      const rows = id ? await history(id,op.signal,older ? messages.length : 0) : [];
+      if (op.signal.aborted) return;
+      if (older) setMessages(prev => [...rows,...prev]);
+      else {
+        follow.current = true;
+        setMessages(rows); setCid(id); setAnswer(''); setApproval('');
+        setCommand(drafts.get(user.id + ':' + (id || 'new')) || '');
+      }
+      setHistoryComplete(rows.length < 500);
+    } catch (e) {if (!op.signal.aborted) setError((e as Error).message);}
+    finally {if (controller.current === op) {controller.current = null; setLoading(false);}}
   }
   async function send() {
-    if (!command.trim() || busy) return;
-    const text = command; setCommand(''); setBusy(true); setError(''); setAnswer(''); setClarification('');
-    let current = cid;
-    controller.current = new AbortController();
+    if (!command.trim() || controller.current || busy || loading) return;
+    const text = command;
+    const current = cid || crypto.randomUUID();
+    const op = new AbortController();
+    controller.current = op;
+    follow.current = true;
+    setCommand(''); setBusy(true); setError(''); setAnswer(''); setApproval('');
+    setMessages(prev => [...prev,{id:crypto.randomUUID(), conversation_id:current,role:'user',content:text,created_at:new Date().toISOString()}]);
+    let accepted = false;
     try {
-      if (!current) {const created = await request<Conversation>('/conversations', 'POST', {title: text.slice(0, 80)}); current = created.id; setCid(current);}
-      setMessages(prev => [...prev, {id: crypto.randomUUID(), conversation_id: current!, role: 'user', content: text, created_at: new Date().toISOString()}]);
-      await dispatch(text, current, (event, data) => {
+      await dispatch(text,current,(event,data) => {
+        if (controller.current !== op) return;
+        accepted = true;
+        setCid(current);
         if (event === 'token') setAnswer(value => value + String(data.token || ''));
-        if (event === 'clarification') setClarification(String(data.reasoning || 'Please clarify your request.') + ' ' + (Array.isArray(data.candidates) ? data.candidates.join(', ') : ''));
-      }, controller.current.signal);
-    } catch (e) {setError((e as Error).name === 'AbortError' ? 'Stopped waiting. Work already accepted by the server may continue; refresh the conversation before retrying.' : (e as Error).message);}
-    finally {
-      if (current) {try {setMessages(await request<Message[]>('/conversations/' + current + '/messages?limit=500')); setAnswer('');} catch { /* Retain visible output until the next refresh. */ }}
-      setBusy(false); conversations.reload();
+        if (event === 'done' && typeof data.approval_id === 'string') setApproval(data.approval_id);
+        if (event === 'clarification') setAnswer(String(data.reasoning || 'Please clarify your request.'));
+      },op.signal);
+      drafts.delete(key);
+      const rows = await history(current,op.signal);
+      if (controller.current !== op) return;
+      setMessages(rows); setHistoryComplete(rows.length < 500); setAnswer('');
+    } catch (e) {
+      if (controller.current !== op) return;
+      if (!accepted) {setMessages(messages); edit(text);}
+      else drafts.delete(key);
+      setError(op.signal.aborted ? 'Stopped waiting. Work may continue. Check saved messages before retrying.' : (e as Error).message);
+    } finally {
+      if (controller.current === op) {
+        controller.current = null; setBusy(false); setRefresh(n => n+1);
+        input.current?.focus();
+      }
     }
   }
-  async function older() {
-    if (!cid) return;
-    setOlderBusy(true);
-    try {
-      const records = await request<Message[]>('/conversations/' + cid + '/messages?limit=500&offset=' + messages.length);
-      setMessages(previous => [...records, ...previous]); setHistoryComplete(records.length < 500);
-    } catch (e) {setError((e as Error).message);}
-    finally {setOlderBusy(false);}
-  }
-  return <><PageHead eyebrow="THINK OUT LOUD" title="A conversation, then a plan."><button disabled={busy} onClick={() => {setCid(null); setMessages([]); setAnswer(''); setError('');}}><Plus size={16}/>New conversation</button></PageHead>
-    <div className="chat-layout"><aside className="panel conversation-list"><h3>Your conversations</h3><Banner error={conversations.error}/>{conversations.data.map(c => <button disabled={busy} aria-current={cid === c.id ? 'page' : undefined} onClick={() => load(c.id)} key={c.id}>{c.title}<small>{c.message_count} messages</small></button>)}{!conversations.data.length && <p className="muted">Your first conversation is a blank canvas.</p>}</aside>
-    <section className="panel chat-panel"><Banner error={error} notice={clarification}/><div className="transcript" aria-label="Conversation messages">{!messages.length && <Empty>What would you like to move forward today?</Empty>}{messages.map(m => <article className={'message ' + m.role} key={m.id}><span className="eyebrow">{m.role === 'user' ? 'YOU' : m.agent || 'TOJI'}</span><p>{m.content}</p></article>)}{answer && <article className="message assistant"><span className="eyebrow">TOJI</span><p>{answer}</p></article>}<div ref={end}/></div>
-      <div className="chat-tools">{cid && messages.length >= 500 && !historyComplete && <button disabled={busy || olderBusy} onClick={older}>Load older messages</button>}<button onClick={() => end.current?.scrollIntoView({behavior: 'auto', block: 'nearest'})}>Jump to latest</button>{cid && <button disabled={busy || olderBusy} onClick={() => load(cid)}><RefreshCw size={14}/>Refresh saved messages</button>}</div>
-      {user.role !== 'viewer' ? <form className="composer" onSubmit={e => {e.preventDefault(); void send();}}><label htmlFor="command" className="sr-only">Your message</label><textarea id="command" value={command} onChange={e => setCommand(e.target.value)} placeholder="Give your next idea a place to begin..." rows={3} required disabled={busy}/><div><span className="small" role="status">{busy ? 'Working on your request...' : 'Actions that need consent will appear in Approvals.'}</span>{busy ? <button type="button" onClick={() => controller.current?.abort()}><Square size={15}/>Stop waiting</button> : <button className="primary" disabled={!command.trim()}><Send size={16}/>Send</button>}</div></form> : <p className="banner">Viewer access: you can read saved conversations.</p>}
-    </section></div></>;
+  const writable = user.role !== 'viewer';
+  return <><PageHead eyebrow="CHAT" title="Conversations"><button disabled={busy} onClick={() => void load(null)}><Plus size={16}/>New conversation</button></PageHead>
+    <div className="chat-layout">
+      <History owner={user.id} active={cid} writable={writable} disabled={busy} refresh={refresh} open={id => void load(id)}/>
+      <section className="panel chat-panel">
+        <Banner error={error}/>
+        <div className="transcript" aria-label="Conversation messages" ref={transcript} onScroll={e => {
+          const area = e.currentTarget;
+          follow.current = area.scrollHeight - area.clientHeight - area.scrollTop < 55;
+          setAway(!follow.current);
+        }}>
+          {!messages.length && <Empty>What would you like to work on?</Empty>}
+          {messages.map((m,i) => {
+            const previous = messages[i-1];
+            return <article className={'message ' + m.role} key={m.id}>
+              {m.role === 'user' ? <p>{m.content}</p> : <>
+                <span className="eyebrow">{m.agent || 'Toji'}</span>
+                <Reply text={m.content} retry={writable && !busy && !loading && !command && previous?.role === 'user' ? () => {edit(previous.content); input.current?.focus();} : undefined}/>
+              </>}
+            </article>;
+          })}
+          {answer && <article className="message assistant"><span className="eyebrow">{busy ? 'Toji' : 'Unsynced reply'}</span><Reply text={answer}/></article>}
+          {approval && <button onClick={() => navigate('Approvals')}>Review pending proposal</button>}
+        </div>
+        <div className="chat-tools">
+          {cid && messages.length >= 500 && !historyComplete && <button disabled={busy || loading} onClick={() => void load(cid,true)}>Load older messages</button>}
+          {away && <button onClick={latest}>Jump to latest</button>}
+          {cid && <button disabled={busy || loading} onClick={() => void load(cid)}><RefreshCw size={14}/>Refresh saved messages</button>}
+        </div>
+        {writable ? <form className="composer" onSubmit={e => {e.preventDefault(); void send();}}>
+          <textarea aria-label="Your message" ref={input} value={command} onChange={e => edit(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                e.preventDefault(); void send();
+              }
+            }} placeholder="Ask Toji anything" rows={1} readOnly={busy || loading}/>
+          <div><span className="small" role="status">{busy ? 'Working on your request…' : loading ? 'Opening conversation…' : 'Shift + Enter for a new line'}</span>
+          {busy ? <button key="stop" aria-label="Stop waiting" type="button" onClick={() => controller.current?.abort()}><Square size={16}/></button>
+            : <button key="send" aria-label="Send" className="primary" disabled={loading || !command.trim()}><ArrowUp size={18}/></button>}</div>
+        </form> : <p className="banner">Viewer access: you can read saved conversations.</p>}
+      </section>
+    </div></>;
 }
