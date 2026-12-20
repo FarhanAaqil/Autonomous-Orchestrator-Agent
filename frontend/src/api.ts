@@ -11,8 +11,9 @@ export type User = { id: string; username: string; role: 'administrator' | 'oper
 export type Session = { user: User; csrf_token: string };
 export type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 export type EventData = Record<string, unknown>;
+export const drafts = new Map<string,string>();
 let csrf = '';
-export function setSession(session: Session | null) { csrf = session?.csrf_token || ''; }
+export function setSession(session: Session | null) { if (!session) drafts.clear(); csrf = session?.csrf_token || ''; }
 export function expired() { setSession(null); window.dispatchEvent(new Event('session-expired')); }
 export class ApiError extends Error {
   status: number;
