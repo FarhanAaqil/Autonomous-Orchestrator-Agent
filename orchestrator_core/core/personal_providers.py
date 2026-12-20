@@ -75,19 +75,24 @@ def github_read(endpoint):
 def gmail_inbox(max_messages=5):
     with owner_database() as (db, owner):
         token = access_token(db, owner, 'gmail_read', ['https://www.googleapis.com/auth/gmail.readonly'])
-        headers = {'Authorization': 'Bearer '+token}
-        base = 'https://gmail.googleapis.com/gmail/v1/users/me/messages'
-        try:
-            items = json_response(requests.get(base, params={'q': 'is:unread', 'maxResults': min(10, max(1, max_messages))}, headers=headers, timeout=15, allow_redirects=False))
-            from urllib.parse import quote
-            summaries = []
-            for item in items.get('messages', []):
-                data = json_response(requests.get(base+'/'+quote(item['id'], safe=''), params={'format': 'metadata', 'metadataHeaders': ['From', 'Subject', 'Date']}, headers=headers, timeout=15, allow_redirects=False))
-                fields = {field['name'].lower(): field['value'] for field in data.get('payload', {}).get('headers', [])}
-                summaries.append('- '+fields.get('from', 'Unknown sender')+': '+fields.get('subject', 'No subject'))
-            return '\n'.join(summaries) if summaries else 'No unread messages in your connected Gmail account.'
-        except requests.RequestException:
-            raise ConnectionUnavailable('Gmail is unavailable; retry later') from None
+        summaries = unread_headers(token, min(10, max(1, max_messages)))
+        return '\n'.join(summaries) if summaries else 'No unread messages in your connected Gmail account.'
+
+
+def unread_headers(token, max_messages):
+    headers = {'Authorization': 'Bearer '+token}
+    base = 'https://gmail.googleapis.com/gmail/v1/users/me/messages'
+    try:
+        items = json_response(requests.get(base, params={'q': 'is:unread', 'maxResults': min(10, max(1, max_messages))}, headers=headers, timeout=15, allow_redirects=False))
+        from urllib.parse import quote
+        summaries = []
+        for item in items.get('messages', [])[:max_messages]:
+            data = json_response(requests.get(base+'/'+quote(item['id'], safe=''), params={'format': 'metadata', 'metadataHeaders': ['From', 'Subject', 'Date']}, headers=headers, timeout=15, allow_redirects=False))
+            fields = {field['name'].lower(): field['value'] for field in data.get('payload', {}).get('headers', [])}
+            summaries.append('- '+fields.get('from', 'Unknown sender')+': '+fields.get('subject', 'No subject'))
+        return summaries
+    except (requests.RequestException, KeyError, AttributeError, TypeError):
+        raise ConnectionUnavailable('Gmail is unavailable; retry later') from None
 
 
 def check_provider(db, owner, provider):
@@ -120,7 +125,8 @@ def check_provider(db, owner, provider):
         field = 'full_name'
     elif provider == 'gmail_read':
         account = json_response(fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile')).get('emailAddress')
-        rows, field = [], ''
+        rows = [{'summary': item} for item in unread_headers(token, 3)]
+        field = 'summary'
     elif provider == 'calendar':
         account, field = 'Calendars', 'summary'
         rows = json_response(fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', maxResults=5)).get('items', [])

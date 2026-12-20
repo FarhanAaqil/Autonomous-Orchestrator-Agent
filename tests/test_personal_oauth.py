@@ -158,3 +158,29 @@ def test_readonly_google_previews_use_the_saved_grant(db, configured, monkeypatc
     with pytest.raises(ConnectionUnavailable):
         check_provider(db, owner, provider)
     get.assert_called_once()
+
+
+def test_mail_preview_reads_metadata_only(db, configured, monkeypatch):
+    from unittest.mock import Mock
+    from orchestrator_core.core.connections import store_connection
+    from orchestrator_core.core.personal_providers import check_provider
+    monkeypatch.setenv('GMAIL_BETA_EMAILS', 'preview-user')
+    owner = create_user(db, 'preview-user', 'fixture-password-123')['id']
+    store_connection(db, owner, 'gmail_read', {'access_token': 'test'}, oauth.SCOPES['gmail_read'])
+
+    def fixture(url, **kwargs):
+        response = Mock(status_code=200)
+        if url.endswith('/profile'):
+            response.json.return_value = {'emailAddress': 'mail@example.org'}
+        elif url.endswith('/messages'):
+            response.json.return_value = {'messages': [{'id': 'first'}]}
+        else:
+            assert kwargs['params']['format'] == 'metadata'
+            response.json.return_value = {'payload': {'headers': [{'name': 'Subject', 'value': 'Preview'}]}}
+        return response
+
+    monkeypatch.setattr(oauth.requests, 'get', fixture)
+    preview = check_provider(db, owner, 'gmail_read')
+    assert preview['items'] == ['- Unknown sender: Preview']
+    store_connection(db, owner, 'gmail_send', {'access_token': 'test'}, oauth.SCOPES['gmail_send'])
+    assert 'not been tested' in check_provider(db, owner, 'gmail_send')['account']
