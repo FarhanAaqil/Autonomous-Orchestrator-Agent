@@ -1,7 +1,8 @@
+import { LocalApps } from './LocalApps';
 import { confirmAction } from './confirmAction';
 import { Pricing } from './Product';
 import { useAction, useResource } from './hooks';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Props } from './pages';
 import type { Agent, Memory, Schedule } from './api';
 import { request } from './api';
@@ -47,7 +48,7 @@ export function Settings({user, tick}: Props) {
   const [passwordNotice, setPasswordNotice] = useState('');
   const paused = flags.data.find(f => f.key === 'kill_switch')?.value === 'on';
   return <><PageHead eyebrow="A WORKSPACE THAT WORKS FOR YOU" title="Stay in control."/><Banner error={flags.error || agents.error || action.error} notice={action.notice || passwordNotice}/>
-    <AccountUsage tick={tick}/><Pricing/><PersonalConnections tick={tick}/><AccountExport/><AccountRemoval/>
+    <AccountUsage tick={tick}/><Pricing/><PersonalConnections tick={tick}/><LocalApps/><AccountExport/><AccountRemoval/>
     <section className="panel"><h2>Service diagnostics</h2>{ready.error ? <p role="alert" className="banner error">A required service is unavailable. Check Docker Compose logs and retry.</p> : Object.entries(ready.data).map(([name, ok]) => <div className="list-row" key={name}><span>{name}</span><Pill value={ok ? 'ready' : 'unavailable'}/></div>)}<button onClick={ready.reload}>Check again</button></section>
     <section className="panel"><h2>Automation & budget</h2><p>Automation is currently <strong>{paused ? 'paused' : 'active'}</strong>. Pausing prevents new work; it cannot undo an external action already submitted.</p>{user.role === 'administrator' ? <><button disabled={action.busy || flags.loading || !!flags.error} className={paused ? 'primary' : ''} onClick={() => {
       if (paused) resumeDialog.current?.showModal();
@@ -96,16 +97,86 @@ function AccountUsage({tick}: {tick: number}) {
   </>}</section>;
 }
 
+type DesktopAuthorization = {
+  authorize:(url:string)=>Promise<{code:string;state:string}|{cancelled:true}>;
+  cancel:()=>void;
+};
+type Grant = {callback:string|null; scopes:string[]; reason:string|null};
+
 function PersonalConnections({tick}: {tick: number}) {
-  type Connection = {provider: string; status: string; last_used_at: string | null};
+  const desktop = (window as Window & {tojiDesktop?: DesktopAuthorization}).tojiDesktop;
+  const mode = '?desktop=' + Boolean(desktop);
+  type Connection = {provider:string;status:string;last_used_at:string|null};
   const list = useResource<Connection[]>('/account/connections', [], tick);
+  const ready = useResource<Record<string,Grant>>('/account/connections/readiness'+mode,{},tick);
   const action = useAction(list.reload);
-  const [formVersion, setFormVersion] = useState(0);
-  const providers = [['github', 'GitHub'], ['gmail_read', 'Gmail reading (beta)'], ['gmail_send', 'Gmail sending (beta)'], ['devto', 'DEV Community'], ['hashnode', 'Hashnode'], ['groq', 'Your Groq key']] as const;
-  return <section className="panel"><h2>Your connections</h2><p>Each connection belongs to your account. Reading and sending Gmail require separate consent and beta access. Connecting a provider does not publish or send anything.</p><Banner error={list.error || action.error} notice={action.notice}/>
-    {providers.map(([id, label]) => {const connected = list.data.some(c => c.provider === id && c.status === 'connected'); return <div key={id} className="panel"><div className="section-title"><h3>{label}</h3><Pill value={connected ? 'connected' : 'not connected'}/></div>
-      {connected && <p className="small">Last used: {list.data.find(c => c.provider === id)?.last_used_at ? new Date(list.data.find(c => c.provider === id)!.last_used_at!).toLocaleString() : 'Not used yet'}</p>}{connected ? <button disabled={action.busy} onClick={async () => {if (await confirmAction('Disconnect ' + label + '? Future work will need a new connection.')) void action.act('/account/connections/' + id, 'DELETE');}}>Disconnect {label}</button> : ['github', 'gmail_read', 'gmail_send'].includes(id) ? <button disabled={action.busy} onClick={async () => {const result = await action.act('/account/connections/' + id + '/start'); if (result && typeof result.url === 'string') window.location.assign(result.url);}}>Connect {label}</button> : <Form key={formVersion} busy={action.busy} label={'Connect ' + label} onSubmit={async f => {const result = await action.act('/account/connections/' + id, 'PUT', {token: f.get('token')}); if (result) setFormVersion(v => v + 1);}}><Field label={label + ' personal token'} name="token" type="password"/><p className="small">Validated with the provider and encrypted at rest. Tokens are never shown again.</p></Form>}
-    </div>;})}<p className="small">LinkedIn is draft only. Review and copy your draft into LinkedIn yourself.</p>
+  const [waiting,setWaiting] = useState('');
+  const [preview,setPreview] = useState<{provider:string;account:string;items:string[]}>();
+  const [feedback,setFeedback] = useState('');
+  const [problem,setProblem] = useState('');
+  const [formVersion,setFormVersion] = useState(0);
+  const providers = [['github','GitHub'],['gmail_read','Gmail reading'],['gmail_send','Gmail sending'],
+    ['calendar','Google Calendar (read only)'],['drive','Google Drive (metadata only)'],
+    ['devto','DEV'],['hashnode','Hashnode'],['groq','Your Groq key']] as const;
+  const busy = action.busy || Boolean(waiting);
+  useEffect(() => () => desktop?.cancel(),[desktop]);
+  async function authorize(id:string,label:string) {
+    if (busy) return;
+    setProblem('');setFeedback('');setPreview(undefined);setWaiting(label);
+    try {
+      const path = '/account/connections/'+id;
+      const result = await request<{url:string}>(path+'/start'+mode,'POST');
+      if (!desktop) {window.location.assign(result.url); return;}
+      const response = await desktop.authorize(result.url);
+      if ('cancelled' in response) {setFeedback('Sign-in cancelled or expired.');return;}
+      await request(path+'/finish','POST',response);
+      setFeedback(label+' connected.');list.reload();
+    } catch (e) {setProblem((e as Error).message);}
+    finally {setWaiting('');}
+  }
+  return <section className="panel">
+    <div className="section-title"><h2>Your connections</h2>
+      <button disabled={busy} onClick={() => {list.reload();ready.reload();}}>Check setup</button>
+    </div>
+    <p>Connections belong to your account. Gmail reading and sending require separate consent. Connecting an app never sends or publishes anything.</p>
+    <Banner error={problem || list.error || ready.error || action.error} notice={feedback || action.notice}/>
+    {waiting && <p role="status">Waiting for {waiting} in your browser. <button onClick={() => desktop?.cancel()}>Cancel sign-in</button></p>}
+    {providers.map(([id,label]) => {
+      const connection = list.data.find(c => c.provider===id);
+      const grant = ready.data[id];
+      const oauth = ['github','gmail_read','gmail_send','calendar','drive'].includes(id);
+      const connected = connection?.status === 'connected';
+      const status = connected ? 'connected' : !oauth ? 'not connected' : !grant ? 'checking' : grant.reason ? 'setup required' : 'ready to connect';
+      return <article key={id} className="panel">
+        <div className="section-title"><h3>{label}</h3><Pill value={status}/></div>
+        {grant && <><p className="small">Permissions · {grant.scopes.join(', ')}</p>
+          {grant.callback && <p className="small">Registered callback · <code>{grant.callback}</code></p>}
+          {grant.reason && <p>{grant.reason}</p>}</>}
+        {connected && <><button disabled={busy} onClick={async () => {
+          setFeedback(''); setProblem(''); setPreview(undefined);
+          const data = await action.act('/account/connections/'+id+'/check');
+          if (data && typeof data.account === 'string' && Array.isArray(data.items)) {
+            setPreview({provider:id,account:data.account,items:data.items.filter(x => typeof x === 'string')});
+          }
+        }}>Check connection</button>
+        {preview?.provider===id && <div role="status"><strong>{preview.account}</strong>
+          <ul>{preview.items.map((item,index) => <li key={index}>{item}</li>)}</ul></div>}
+        <p className="small">Last used · {connection?.last_used_at ? new Date(connection.last_used_at).toLocaleString() : 'Not used yet'}</p>
+          <button disabled={busy} onClick={async () => {
+            if (await confirmAction('Disconnect '+label+'? Future work will need a new connection.')) {
+              setFeedback('');setPreview(undefined);setProblem('');await action.act('/account/connections/'+id,'DELETE');
+            }
+          }}>Disconnect {label}</button></>}
+        {oauth && <button disabled={busy || !grant || Boolean(grant.reason)} onClick={() => void authorize(id,label)}>
+          {connected ? 'Reconnect' : 'Connect'} {label}</button>}
+        {!oauth && !connected && <Form key={formVersion} busy={busy} label={'Connect '+label} onSubmit={async f => {
+          const result = await action.act('/account/connections/'+id,'PUT',{token:f.get('token')});
+          if (result) setFormVersion(v => v+1);
+        }}><Field label={label+' personal token'} name="token" type="password"/>
+        <p className="small">Validated with the provider and encrypted at rest.</p></Form>}
+      </article>;
+    })}
+    <p className="small">LinkedIn supports drafting only. Review your draft and publish it yourself.</p>
   </section>;
 }
 

@@ -31,3 +31,16 @@ test('browser handoff requires the expected authorization endpoint and PKCE', ()
   assert.equal(authorizationTarget(url.replace('github.com','github.com.example')), false);
   assert.equal(authorizationTarget(url.replace('S256','plain')), false);
 });
+
+test('only the expected local browser return completes sign-in', () => {
+  const {validate,receive} = require('./handoff');
+  const state = 's'.repeat(43);
+  const url = 'https://github.com/login/oauth/authorize?response_type=code&state='+state+'&client_id=c&redirect_uri=http://127.0.0.1:42357/toji/callback&code_challenge=x&code_challenge_method=S256';
+  assert.equal(validate(url),state);
+  assert.throws(()=>validate(url.replace('127.0.0.1','example.com')));
+  const request = {headers:{host:'127.0.0.1:42357'},method:'GET',url:'/toji/callback?state='+state+'&code=ok'};
+  assert.deepEqual(receive(request,state),{state,code:'ok'});
+  assert.equal(receive(request,'different'),null);
+  assert.equal(receive({...request,headers:{host:'example.com'}},state),null);
+  assert.deepEqual(receive({...request,url:request.url+'&code=duplicate'},state),{cancelled:true});
+});

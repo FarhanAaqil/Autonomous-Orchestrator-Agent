@@ -122,3 +122,65 @@ def test_runner_read_tools_never_fall_back_to_operator_tokens(monkeypatch):
             email_read()
     finally:
         execution_owner.reset(marker)
+
+
+def test_desktop_oauth_binds_callback_and_keeps_web_https(db, configured, monkeypatch):
+    owner = create_user(db, 'desktop-user', 'fixture-password-123')['id']
+    monkeypatch.setenv('PUBLIC_BASE_URL', 'http://127.0.0.1:8080')
+    with pytest.raises(ConnectionUnavailable):
+        oauth.configuration('github')
+    url = oauth.begin(db, owner, 'github', 'desktop-session', desktop=True)
+    params = parse_qs(urlsplit(url).query)
+    assert params['redirect_uri'] == ['http://127.0.0.1:42357/toji/callback']
+    state = params['state'][0]
+    with pytest.raises(ConnectionUnavailable):
+        oauth.complete(db, owner, 'github', 'other', state, 'code', desktop=True)
+    monkeypatch.setenv('PUBLIC_BASE_URL', 'https://fixture.example')
+    with pytest.raises(ConnectionUnavailable):
+        oauth.complete(db, owner, 'github', 'desktop-session', state, 'code')
+
+
+@pytest.mark.parametrize('provider', ['calendar', 'drive'])
+def test_readonly_google_previews_use_the_saved_grant(db, configured, monkeypatch, provider):
+    from orchestrator_core.core.connections import store_connection, disconnect
+    from orchestrator_core.core.personal_providers import check_provider
+    from unittest.mock import Mock
+    owner = create_user(db, 'readonly-user', 'fixture-password-123')['id']
+    store_connection(db, owner, provider, {'access_token': 'grant'}, oauth.SCOPES[provider])
+    response = Mock(status_code=200)
+    response.json.return_value = {'items': [{'summary': 'Work'}], 'files': [{'name': 'Notes'}]}
+    get = Mock(return_value=response)
+    monkeypatch.setattr(oauth.requests, 'get', get)
+    assert check_provider(db, owner, provider)['items'] == (['Work'] if provider == 'calendar' else ['Notes'])
+    assert get.call_args.kwargs['headers']['Authorization'] == 'Bearer grant'
+    assert not get.call_args.kwargs['allow_redirects']
+    disconnect(db, owner, provider)
+    with pytest.raises(ConnectionUnavailable):
+        check_provider(db, owner, provider)
+    get.assert_called_once()
+
+
+def test_mail_preview_reads_metadata_only(db, configured, monkeypatch):
+    from unittest.mock import Mock
+    from orchestrator_core.core.connections import store_connection
+    from orchestrator_core.core.personal_providers import check_provider
+    monkeypatch.setenv('GMAIL_BETA_EMAILS', 'preview-user')
+    owner = create_user(db, 'preview-user', 'fixture-password-123')['id']
+    store_connection(db, owner, 'gmail_read', {'access_token': 'test'}, oauth.SCOPES['gmail_read'])
+
+    def fixture(url, **kwargs):
+        response = Mock(status_code=200)
+        if url.endswith('/profile'):
+            response.json.return_value = {'emailAddress': 'mail@example.org'}
+        elif url.endswith('/messages'):
+            response.json.return_value = {'messages': [{'id': 'first'}]}
+        else:
+            assert kwargs['params']['format'] == 'metadata'
+            response.json.return_value = {'payload': {'headers': [{'name': 'Subject', 'value': 'Preview'}]}}
+        return response
+
+    monkeypatch.setattr(oauth.requests, 'get', fixture)
+    preview = check_provider(db, owner, 'gmail_read')
+    assert preview['items'] == ['- Unknown sender: Preview']
+    store_connection(db, owner, 'gmail_send', {'access_token': 'test'}, oauth.SCOPES['gmail_send'])
+    assert 'not been tested' in check_provider(db, owner, 'gmail_send')['account']
