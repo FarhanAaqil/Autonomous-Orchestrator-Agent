@@ -39,3 +39,6 @@
 .conversation-list dialog::backdrop{background:#3e342955}
 .conversation-list dialog button{text-align:center;background:var(--raised)}
 .conversation-list dialog button[type=submit]{background:var(--accent);color:#f7ead9}
+.workspace-confirm{border:1px solid var(--line);border-radius:20px;background:var(--surface);color:var(--ink);max-width:min(400px,90vw);padding:24px}
+.workspace-confirm::backdrop{background:#3e342955}
+.workspace-confirm button+button{margin-left:12px}

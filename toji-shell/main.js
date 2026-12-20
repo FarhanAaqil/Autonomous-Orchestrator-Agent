@@ -2,7 +2,7 @@
 const { app, BrowserWindow, dialog, shell, session } = require('electron');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { apiOrigin, healthy, internal, external } = require('./endpoint');
+const { accountExport, apiOrigin, healthy, internal, external } = require('./endpoint');
 let window;
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -44,7 +44,14 @@ else {
     window.webContents.on('will-redirect', (event,url) => {if (!internal(url,origin)) event.preventDefault();});
     window.webContents.on('will-attach-webview', event => event.preventDefault());
     window.webContents.setWindowOpenHandler(({url}) => {if (external(url)) void shell.openExternal(url);return {action:'deny'};});
-    workspace.on('will-download', event => event.preventDefault());
+    workspace.on('will-download', (event, item, source) => {
+      if (source !== window.webContents || !internal(source.getURL(), origin) || !accountExport(item, origin)) {
+        event.preventDefault();
+        return;
+      }
+      item.setSaveDialogOptions({title:'Save account export', defaultPath:'toji-account.json',
+        filters:[{name:'Account data',extensions:['json']}]});
+    });
     await window.loadURL(origin);
   }).catch(() => {dialog.showErrorBox('Workspace unavailable','Unable to open the configured workspace. Check the backend and restart Toji.'); app.quit();});
   app.on('window-all-closed', () => app.quit());
