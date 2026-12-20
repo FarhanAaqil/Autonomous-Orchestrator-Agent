@@ -122,3 +122,19 @@ def test_runner_read_tools_never_fall_back_to_operator_tokens(monkeypatch):
             email_read()
     finally:
         execution_owner.reset(marker)
+
+
+def test_desktop_oauth_binds_callback_and_keeps_web_https(db, configured, monkeypatch):
+    owner = create_user(db, 'desktop-user', 'fixture-password-123')['id']
+    monkeypatch.setenv('PUBLIC_BASE_URL', 'http://127.0.0.1:8080')
+    with pytest.raises(ConnectionUnavailable):
+        oauth.configuration('github')
+    url = oauth.begin(db, owner, 'github', 'desktop-session', desktop=True)
+    params = parse_qs(urlsplit(url).query)
+    assert params['redirect_uri'] == ['http://127.0.0.1:42357/toji/callback']
+    state = params['state'][0]
+    with pytest.raises(ConnectionUnavailable):
+        oauth.complete(db, owner, 'github', 'other', state, 'code', desktop=True)
+    monkeypatch.setenv('PUBLIC_BASE_URL', 'https://fixture.example')
+    with pytest.raises(ConnectionUnavailable):
+        oauth.complete(db, owner, 'github', 'desktop-session', state, 'code')

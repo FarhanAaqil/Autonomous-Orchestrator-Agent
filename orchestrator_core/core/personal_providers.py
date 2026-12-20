@@ -36,7 +36,7 @@ def access_token(db, owner, provider, scopes=()):
     if secret.get('expires_at') and datetime.fromisoformat(secret['expires_at']) <= now()+timedelta(seconds=60):
         if not secret.get('refresh_token'):
             raise ConnectionUnavailable('Reconnect your ' + provider + ' account')
-        config = configuration(provider)
+        config = configuration(provider, desktop=bool(secret.get('desktop')))
         if not before:
             raise ConnectionUnavailable('Connection was removed')
         try:

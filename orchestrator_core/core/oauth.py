@@ -18,7 +18,10 @@ SCOPES = {
 }
 
 
-def configuration(provider):
+DESKTOP_CALLBACK = 'http://127.0.0.1:42357/toji/callback'
+
+
+def configuration(provider, *, desktop=False):
     if provider not in SCOPES:
         raise ConnectionUnavailable('Unsupported OAuth provider')
     github = provider == 'github'
@@ -27,11 +30,13 @@ def configuration(provider):
     base = os.getenv('PUBLIC_BASE_URL', '').rstrip('/')
     from urllib.parse import urlsplit
     parsed = urlsplit(base)
-    if not client_id or not secret or parsed.scheme != 'https' or not parsed.hostname or parsed.query or parsed.fragment or parsed.username:
+    if not client_id or not secret:
+        raise ConnectionUnavailable('Configure ' + prefix + '_CLIENT_ID and ' + prefix + '_CLIENT_SECRET in the local .env and restart Toji services.')
+    if not desktop and (parsed.scheme != 'https' or not parsed.hostname or parsed.query or parsed.fragment or parsed.username):
         raise ConnectionUnavailable('This provider needs operator configuration before connection')
     return {
         'client_id': client_id, 'client_secret': secret,
-        'redirect_uri': base + '/account/connections/' + provider + '/callback',
+        'redirect_uri': DESKTOP_CALLBACK if desktop else base + '/account/connections/' + provider + '/callback',
         'authorize': 'https://github.com/login/oauth/authorize' if github else 'https://accounts.google.com/o/oauth2/v2/auth',
         'token': 'https://github.com/login/oauth/access_token' if github else 'https://oauth2.googleapis.com/token',
     }
@@ -44,16 +49,16 @@ def require_email_beta(db, owner):
         raise ConnectionUnavailable('Gmail is in private beta; ask the administrator for access')
 
 
-def begin(db, owner, provider, session):
+def begin(db, owner, provider, session, *, desktop=False):
     require_connection_capacity(db, owner, provider)
-    config = configuration(provider)
+    config = configuration(provider, desktop=desktop)
     if not session:
         raise ConnectionUnavailable('Sign in again before connecting an account')
     if provider.startswith('gmail_'):
         require_email_beta(db, owner)
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     key_id, keys = keyring()
-    envelope = json.dumps({'owner': owner, 'provider': provider, 'verifier': verifier})
+    envelope = json.dumps({'owner': owner, 'provider': provider, 'verifier': verifier, 'desktop': desktop})
     encrypted = keys[key_id].encrypt(envelope.encode()).decode()
     with transaction(db):
         db.execute('DELETE FROM oauth_states WHERE expires_at<? OR (user_id=? AND provider=?)', (now().isoformat(), owner, provider))
@@ -79,8 +84,8 @@ def json_response(response):
         raise ConnectionUnavailable('Provider returned an invalid response') from None
 
 
-def complete(db, owner, provider, session, state, code):
-    config = configuration(provider)
+def complete(db, owner, provider, session, state, code, *, desktop=False):
+    config = configuration(provider, desktop=desktop)
     if provider.startswith('gmail_'):
         require_email_beta(db, owner)
     with transaction(db):
@@ -91,7 +96,7 @@ def complete(db, owner, provider, session, state, code):
     try:
         _, keys = keyring()
         envelope = json.loads(keys[row['key_id']].decrypt(row['verifier'].encode()))
-        if envelope['owner'] != owner or envelope['provider'] != provider:
+        if envelope.get('desktop', False) != desktop or envelope['owner'] != owner or envelope['provider'] != provider:
             raise ValueError()
         payload = {key: config[key] for key in ('client_id', 'client_secret', 'redirect_uri')}
         payload.update(code=code, code_verifier=envelope['verifier'], grant_type='authorization_code')
@@ -99,7 +104,7 @@ def complete(db, owner, provider, session, state, code):
         scopes = set(str(data.get('scope', '')).replace(',', ' ').split())
         if not set(SCOPES[provider]).issubset(scopes) or not data.get('access_token'):
             raise ConnectionUnavailable('The required permissions were not granted')
-        secret = {'access_token': data['access_token']}
+        secret = {'access_token': data['access_token'], 'desktop': desktop}
         if data.get('refresh_token'):
             secret['refresh_token'] = data['refresh_token']
         if data.get('expires_in'):
