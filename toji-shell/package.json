@@ -20,6 +20,8 @@
     "files": [
       "main.js",
       "endpoint.js",
+      "preload.js",
+      "handoff.js",
       "assets/toji-tray.ico",
       "assets/toji-tray.png"
     ],
