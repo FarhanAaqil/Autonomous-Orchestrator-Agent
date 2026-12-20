@@ -42,6 +42,17 @@ else {
       return !window.isDestroyed() && event.sender === window.webContents
         && event.senderFrame === window.webContents.mainFrame && new URL(event.senderFrame.url).origin === origin;
     }
+    ipcMain.handle('models:list', async event => {
+      if (!trusted(event)) throw new Error('Workspace unavailable.');
+      const response = await fetch('http://127.0.0.1:11434/api/tags', {
+        redirect: 'error', signal: AbortSignal.timeout(3000)
+      });
+      if (!response.ok) throw new Error('Ollama unavailable.');
+      const body = await response.json();
+      if (!Array.isArray(body.models)) throw new Error('Invalid model list.');
+      return body.models.slice(0,100).map(model => model?.name)
+        .filter(name => typeof name === 'string' && name.length < 256);
+    });
     ipcMain.handle('provider:authorize', async (event,url) => {
       if (!trusted(event) || pending || typeof url !== 'string') throw new Error('Sign-in unavailable.');
       pending = new AbortController();

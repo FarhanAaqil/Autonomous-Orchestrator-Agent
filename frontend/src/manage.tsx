@@ -1,3 +1,4 @@
+import { LocalApps } from './LocalApps';
 import { confirmAction } from './confirmAction';
 import { Pricing } from './Product';
 import { useAction, useResource } from './hooks';
@@ -47,7 +48,7 @@ export function Settings({user, tick}: Props) {
   const [passwordNotice, setPasswordNotice] = useState('');
   const paused = flags.data.find(f => f.key === 'kill_switch')?.value === 'on';
   return <><PageHead eyebrow="A WORKSPACE THAT WORKS FOR YOU" title="Stay in control."/><Banner error={flags.error || agents.error || action.error} notice={action.notice || passwordNotice}/>
-    <AccountUsage tick={tick}/><Pricing/><PersonalConnections tick={tick}/><AccountExport/><AccountRemoval/>
+    <AccountUsage tick={tick}/><Pricing/><PersonalConnections tick={tick}/><LocalApps/><AccountExport/><AccountRemoval/>
     <section className="panel"><h2>Service diagnostics</h2>{ready.error ? <p role="alert" className="banner error">A required service is unavailable. Check Docker Compose logs and retry.</p> : Object.entries(ready.data).map(([name, ok]) => <div className="list-row" key={name}><span>{name}</span><Pill value={ok ? 'ready' : 'unavailable'}/></div>)}<button onClick={ready.reload}>Check again</button></section>
     <section className="panel"><h2>Automation & budget</h2><p>Automation is currently <strong>{paused ? 'paused' : 'active'}</strong>. Pausing prevents new work; it cannot undo an external action already submitted.</p>{user.role === 'administrator' ? <><button disabled={action.busy || flags.loading || !!flags.error} className={paused ? 'primary' : ''} onClick={() => {
       if (paused) resumeDialog.current?.showModal();
