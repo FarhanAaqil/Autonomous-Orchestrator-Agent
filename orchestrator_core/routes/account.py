@@ -193,3 +193,13 @@ def delete_account(body: AccountDeletion, db=Depends(get_db_connection), owner=D
     response = JSONResponse({'deleted': True}, headers={'Cache-Control': 'no-store'})
     response.delete_cookie('orchestrator_session', path='/')
     return response
+
+
+@router.post('/connections/{provider}/check')
+def verify_connection(provider: str, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    from orchestrator_core.core.personal_providers import check_provider
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    try:
+        return check_provider(db, owner, provider)
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400, str(exc)) from None

@@ -110,16 +110,18 @@ function PersonalConnections({tick}: {tick: number}) {
   const ready = useResource<Record<string,Grant>>('/account/connections/readiness'+mode,{},tick);
   const action = useAction(list.reload);
   const [waiting,setWaiting] = useState('');
+  const [preview,setPreview] = useState<{provider:string;account:string;items:string[]}>();
   const [feedback,setFeedback] = useState('');
   const [problem,setProblem] = useState('');
   const [formVersion,setFormVersion] = useState(0);
   const providers = [['github','GitHub'],['gmail_read','Gmail reading'],['gmail_send','Gmail sending'],
+    ['calendar','Google Calendar (read only)'],['drive','Google Drive (metadata only)'],
     ['devto','DEV'],['hashnode','Hashnode'],['groq','Your Groq key']] as const;
   const busy = action.busy || Boolean(waiting);
   useEffect(() => () => desktop?.cancel(),[desktop]);
   async function authorize(id:string,label:string) {
     if (busy) return;
-    setProblem('');setFeedback('');setWaiting(label);
+    setProblem('');setFeedback('');setPreview(undefined);setWaiting(label);
     try {
       const path = '/account/connections/'+id;
       const result = await request<{url:string}>(path+'/start'+mode,'POST');
@@ -141,7 +143,7 @@ function PersonalConnections({tick}: {tick: number}) {
     {providers.map(([id,label]) => {
       const connection = list.data.find(c => c.provider===id);
       const grant = ready.data[id];
-      const oauth = ['github','gmail_read','gmail_send'].includes(id);
+      const oauth = ['github','gmail_read','gmail_send','calendar','drive'].includes(id);
       const connected = connection?.status === 'connected';
       const status = connected ? 'connected' : !oauth ? 'not connected' : !grant ? 'checking' : grant.reason ? 'setup required' : 'ready to connect';
       return <article key={id} className="panel">
@@ -149,10 +151,19 @@ function PersonalConnections({tick}: {tick: number}) {
         {grant && <><p className="small">Permissions · {grant.scopes.join(', ')}</p>
           {grant.callback && <p className="small">Registered callback · <code>{grant.callback}</code></p>}
           {grant.reason && <p>{grant.reason}</p>}</>}
-        {connected && <><p className="small">Last used · {connection?.last_used_at ? new Date(connection.last_used_at).toLocaleString() : 'Not used yet'}</p>
+        {connected && <><button disabled={busy} onClick={async () => {
+          setFeedback(''); setProblem(''); setPreview(undefined);
+          const data = await action.act('/account/connections/'+id+'/check');
+          if (data && typeof data.account === 'string' && Array.isArray(data.items)) {
+            setPreview({provider:id,account:data.account,items:data.items.filter(x => typeof x === 'string')});
+          }
+        }}>Check connection</button>
+        {preview?.provider===id && <div role="status"><strong>{preview.account}</strong>
+          <ul>{preview.items.map((item,index) => <li key={index}>{item}</li>)}</ul></div>}
+        <p className="small">Last used · {connection?.last_used_at ? new Date(connection.last_used_at).toLocaleString() : 'Not used yet'}</p>
           <button disabled={busy} onClick={async () => {
             if (await confirmAction('Disconnect '+label+'? Future work will need a new connection.')) {
-              setFeedback('');setProblem('');await action.act('/account/connections/'+id,'DELETE');
+              setFeedback('');setPreview(undefined);setProblem('');await action.act('/account/connections/'+id,'DELETE');
             }
           }}>Disconnect {label}</button></>}
         {oauth && <button disabled={busy || !grant || Boolean(grant.reason)} onClick={() => void authorize(id,label)}>

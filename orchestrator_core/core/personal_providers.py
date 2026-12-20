@@ -88,3 +88,45 @@ def gmail_inbox(max_messages=5):
             return '\n'.join(summaries) if summaries else 'No unread messages in your connected Gmail account.'
         except requests.RequestException:
             raise ConnectionUnavailable('Gmail is unavailable; retry later') from None
+
+
+def check_provider(db, owner, provider):
+    """Inspect a grant without sending a message or returning credentials."""
+    from orchestrator_core.core.oauth import SCOPES
+    from orchestrator_core.core.connections import validate_personal_token
+    if provider not in SCOPES and provider not in ('devto', 'hashnode', 'groq'):
+        raise ConnectionUnavailable('Unsupported provider')
+    token = access_token(db, owner, provider, SCOPES.get(provider, []))
+    if provider not in SCOPES:
+        validate_personal_token(provider, token)
+        return {'account': 'Verified', 'items': []}
+    if provider == 'gmail_send':
+        return {'account': 'Stored send permission only. Delivery has not been tested.', 'items': []}
+    headers = {'Authorization': 'Bearer ' + token}
+
+    def fetch(url, **params):
+        try:
+            return requests.get(url, headers=headers, params=params, timeout=12, allow_redirects=False)
+        except requests.RequestException:
+            raise ConnectionUnavailable('Unable to contact the provider. Try again later.') from None
+
+    if provider == 'github':
+        account = json_response(fetch('https://api.github.com/user')).get('login')
+        response = fetch('https://api.github.com/user/repos', sort='updated', per_page=5)
+        try:
+            rows = response.json() if response.status_code == 200 else None
+        except ValueError:
+            rows = None
+        field = 'full_name'
+    elif provider == 'gmail_read':
+        account = json_response(fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile')).get('emailAddress')
+        rows, field = [], ''
+    elif provider == 'calendar':
+        account, field = 'Calendars', 'summary'
+        rows = json_response(fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', maxResults=5)).get('items', [])
+    else:
+        account, field = 'Recent file names', 'name'
+        rows = json_response(fetch('https://www.googleapis.com/drive/v3/files', pageSize=5, fields='files(name)', q='trashed=false', orderBy='modifiedTime desc')).get('files', [])
+    if not isinstance(account, str) or not account or not isinstance(rows, list):
+        raise ConnectionUnavailable('Unable to read provider data. Check permissions.')
+    return {'account': account, 'items': [r[field] for r in rows[:5] if isinstance(r, dict) and isinstance(r.get(field), str)]}

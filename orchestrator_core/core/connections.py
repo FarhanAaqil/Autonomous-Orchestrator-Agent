@@ -5,7 +5,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from orchestrator_core.core.identity import now
 from orchestrator_core.storage.db import log_audit
 
-PROVIDERS = frozenset({'github', 'devto', 'hashnode', 'gmail_read', 'gmail_send', 'groq'})
+PROVIDERS = frozenset({'github', 'calendar', 'drive', 'devto', 'hashnode', 'gmail_read', 'gmail_send', 'groq'})
 
 
 class ConnectionUnavailable(ValueError):

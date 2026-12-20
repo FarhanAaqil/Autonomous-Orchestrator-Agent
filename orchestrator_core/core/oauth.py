@@ -13,6 +13,8 @@ from orchestrator_core.storage.transactions import transaction
 
 SCOPES = {
     'github': ['read:user', 'repo'],
+    'calendar': ['https://www.googleapis.com/auth/calendar.readonly'],
+    'drive': ['https://www.googleapis.com/auth/drive.metadata.readonly'],
     'gmail_read': ['https://www.googleapis.com/auth/gmail.readonly'],
     'gmail_send': ['https://www.googleapis.com/auth/gmail.send'],
 }
@@ -67,7 +69,7 @@ def begin(db, owner, provider, session, *, desktop=False):
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
     params = {key: config[key] for key in ('client_id', 'redirect_uri')}
     params.update(response_type='code', state=state, scope=' '.join(SCOPES[provider]), code_challenge=challenge, code_challenge_method='S256')
-    if provider.startswith('gmail_'):
+    if provider != 'github':
         params.update(access_type='offline', prompt='consent', include_granted_scopes='false')
     return config['authorize'] + '?' + urlencode(params)
 

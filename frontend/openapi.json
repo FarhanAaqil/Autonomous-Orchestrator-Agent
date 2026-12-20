@@ -2375,6 +2375,51 @@
         ]
       }
     },
+    "/account/connections/{provider}/check": {
+      "post": {
+        "operationId": "verify_connection_account_connections__provider__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Verify Connection",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
     "/account/connections/{provider}/finish": {
       "post": {
         "operationId": "desktop_return_account_connections__provider__finish_post",

@@ -138,3 +138,23 @@ def test_desktop_oauth_binds_callback_and_keeps_web_https(db, configured, monkey
     monkeypatch.setenv('PUBLIC_BASE_URL', 'https://fixture.example')
     with pytest.raises(ConnectionUnavailable):
         oauth.complete(db, owner, 'github', 'desktop-session', state, 'code')
+
+
+@pytest.mark.parametrize('provider', ['calendar', 'drive'])
+def test_readonly_google_previews_use_the_saved_grant(db, configured, monkeypatch, provider):
+    from orchestrator_core.core.connections import store_connection, disconnect
+    from orchestrator_core.core.personal_providers import check_provider
+    from unittest.mock import Mock
+    owner = create_user(db, 'readonly-user', 'fixture-password-123')['id']
+    store_connection(db, owner, provider, {'access_token': 'grant'}, oauth.SCOPES[provider])
+    response = Mock(status_code=200)
+    response.json.return_value = {'items': [{'summary': 'Work'}], 'files': [{'name': 'Notes'}]}
+    get = Mock(return_value=response)
+    monkeypatch.setattr(oauth.requests, 'get', get)
+    assert check_provider(db, owner, provider)['items'] == (['Work'] if provider == 'calendar' else ['Notes'])
+    assert get.call_args.kwargs['headers']['Authorization'] == 'Bearer grant'
+    assert not get.call_args.kwargs['allow_redirects']
+    disconnect(db, owner, provider)
+    with pytest.raises(ConnectionUnavailable):
+        check_provider(db, owner, provider)
+    get.assert_called_once()
