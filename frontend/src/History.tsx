@@ -59,7 +59,7 @@ export function History({owner,active,writable,disabled,refresh,open}:Props) {
       <div className="history-row">
         {writable && <input type="checkbox" checked={selected.includes(c.id)} aria-label={'Select '+c.title} disabled={locked}
           onChange={e => setSelected(e.target.checked ? [...selected,c.id] : selected.filter(id => id !== c.id))}/>}
-        <button disabled={locked} aria-current={active === c.id ? 'page' : undefined} onClick={() => open(c.id)}>{c.title}<small>{c.message_count} messages</small></button>
+        <button disabled={locked} aria-current={active === c.id ? 'page' : undefined} onClick={() => open(c.id)}>{c.title}{c.project && <small>{c.project}</small>}<small>{c.message_count} messages</small></button>
       </div>
       {writable && <details><summary aria-label={'Manage '+c.title}>Manage</summary>
         <button disabled={locked} onClick={() => {setError(''); setRename(c);}}>Rename</button>
@@ -74,11 +74,11 @@ export function History({owner,active,writable,disabled,refresh,open}:Props) {
     <dialog ref={dialog} aria-labelledby="history-action" onCancel={e => {e.preventDefault(); if (!saving) dismiss();}}>
       <form onSubmit={e => {
         e.preventDefault();
-        if (rename) void change([rename.id],{title:String(new FormData(e.currentTarget).get('title'))});
+        if (rename) void change([rename.id],{title:String(new FormData(e.currentTarget).get('title')),project:String(new FormData(e.currentTarget).get('project'))});
         else void change(targets);
       }}>
         <h2 id="history-action">{rename ? 'Rename conversation' : 'Delete '+targets.length+' conversation(s)?'}</h2>
-        {rename ? <input name="title" aria-label="Conversation title" defaultValue={rename.title} required maxLength={120}/> :
+        {rename ? <><input name="title" aria-label="Conversation title" defaultValue={rename.title} required maxLength={120}/><label>Project (optional)<input name="project" defaultValue={rename.project} maxLength={80}/></label></> :
           <p>Messages will be permanently deleted. Saved memories, jobs and approval records remain. Resolve outstanding approvals first.</p>}
         <Banner error={error}/>
         <button type="button" disabled={saving} onClick={dismiss}>Cancel</button>

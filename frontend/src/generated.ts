@@ -987,6 +987,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/memory/{item_id}/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Scope */
+        put: operations["set_scope_memory__item_id__scope_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/memory/{memory_id}": {
         parameters: {
             query?: never;
@@ -1575,6 +1592,8 @@ export interface components {
             archived?: boolean | null;
             /** Pinned */
             pinned?: boolean | null;
+            /** Project */
+            project?: string | null;
             /** Title */
             title?: string | null;
         };
@@ -1599,6 +1618,11 @@ export interface components {
              * @default false
              */
             pinned: boolean;
+            /**
+             * Project
+             * @default
+             */
+            project: string;
             /** Title */
             title: string;
             /** Updated At */
@@ -1903,6 +1927,8 @@ export interface components {
              * @default false
              */
             deleted: boolean;
+            /** Expires At */
+            expires_at?: string | null;
             /** Id */
             id: string;
             /** Key */
@@ -1911,6 +1937,11 @@ export interface components {
             kind: string;
             /** Pending Review */
             pending_review: boolean;
+            /**
+             * Project
+             * @default
+             */
+            project: string;
             /** Source Message Id */
             source_message_id?: string | null;
             /** Source Session Id */
@@ -4033,6 +4064,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryItemResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_scope_memory__item_id__scope_put: {
+        parameters: {
+            query?: {
+                project?: string;
+                days?: number;
+            };
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

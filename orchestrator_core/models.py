@@ -267,6 +267,8 @@ class MemoryItemRecord(BaseModel):
     kind: MemoryItemKind
     key: Optional[str] = None
     value: str
+    project: str = ''
+    expires_at: Optional[str] = None
     source_session_id: Optional[str] = None
     source_message_id: Optional[str] = None
     pending_review: bool = True
@@ -298,6 +300,8 @@ class MemoryItemResponse(BaseModel):
     kind: str
     key: Optional[str] = None
     value: str
+    project: str = ''
+    expires_at: Optional[str] = None
     source_session_id: Optional[str] = None
     source_message_id: Optional[str] = None
     pending_review: bool

@@ -38,7 +38,7 @@ def _row_to_record(row: sqlite3.Row) -> MemoryItemRecord:
     created_at = datetime.fromisoformat(row["created_at"]) if isinstance(row["created_at"], str) else row["created_at"]
     updated_at = datetime.fromisoformat(row["updated_at"]) if isinstance(row["updated_at"], str) else row["updated_at"]
     return MemoryItemRecord(
-        id=row["id"],
+        id=row["id"], project=row["project"], expires_at=row["expires_at"],
         kind=row["kind"],
         key=row["key"],
         value=row["value"],

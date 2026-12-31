@@ -1,5 +1,6 @@
 """One bounded source of recent dialogue and reviewed, attributed memory."""
 import re
+from datetime import datetime, timezone
 
 
 def terms(value):
@@ -32,7 +33,10 @@ def build_context(db, conversation_id, query='', budget=6000, owner=None):
     candidates = db.execute(
         """SELECT id,key,value,source_session_id,source_message_id FROM memory_items
            WHERE pending_review=0 AND deleted=0 AND COALESCE(user_id,'')=?
-           ORDER BY updated_at DESC,id DESC LIMIT 100""", (owner or '',)).fetchall()
+           AND (expires_at IS NULL OR expires_at>?)
+           AND (project='' OR project=(SELECT project FROM conversations WHERE id=? AND COALESCE(user_id,'')=?))
+           ORDER BY updated_at DESC,id DESC LIMIT 100""",
+        (owner or '', datetime.now(timezone.utc).isoformat(), conversation_id or '', owner or '')).fetchall()
     words = terms(query)
     def score(item):
         matched = words & terms((item['key'] or '') + ' ' + item['value'][:4000])

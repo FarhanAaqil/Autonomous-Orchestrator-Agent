@@ -23,3 +23,14 @@ def test_failed_vector_sync_remains_retryable(db):
             raise RuntimeError('offline')
     assert synchronize_vectors(db, Collection()) == 0
     assert db.execute("SELECT vector_synced_at FROM memory_items WHERE id='m'").fetchone()[0] is None
+
+
+def test_memory_matches_project_and_expiry_before_ranking(db):
+    db.execute("INSERT INTO conversations (id,title,project) VALUES ('c','Notes','studio')")
+    for name, project, expiry in [('right','studio',None),('wrong','other',None),('past','','2001-01-01')]:
+        db.execute("INSERT INTO memory_items (id,kind,value,project,expires_at,pending_review) VALUES (?,'fact',?,?,?,0)",
+                   (name, name, project, expiry))
+    db.commit()
+    data = build_context(db, 'c', query='right')['memory_context']
+    assert 'right' in data and 'wrong' not in data and 'past' not in data
+    assert not build_context(db, None, query='right')['memory_context']

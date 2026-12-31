@@ -555,6 +555,18 @@
             ],
             "title": "Pinned"
           },
+          "project": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
           "title": {
             "anyOf": [
               {
@@ -596,6 +608,11 @@
             "default": false,
             "title": "Pinned",
             "type": "boolean"
+          },
+          "project": {
+            "default": "",
+            "title": "Project",
+            "type": "string"
           },
           "title": {
             "title": "Title",
@@ -1316,6 +1333,17 @@
             "title": "Deleted",
             "type": "boolean"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -1338,6 +1366,11 @@
           "pending_review": {
             "title": "Pending Review",
             "type": "boolean"
+          },
+          "project": {
+            "default": "",
+            "title": "Project",
+            "type": "string"
           },
           "source_message_id": {
             "anyOf": [
@@ -5020,6 +5053,74 @@
           }
         ],
         "summary": "Summarize Conversation Session",
+        "tags": [
+          "Memory"
+        ]
+      }
+    },
+    "/memory/{item_id}/scope": {
+      "put": {
+        "operationId": "set_scope_memory__item_id__scope_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 80,
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 3650,
+              "minimum": 0,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Scope",
         "tags": [
           "Memory"
         ]

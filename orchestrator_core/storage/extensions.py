@@ -111,3 +111,8 @@ def migrate_extensions(conn):
             conn.execute('ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0')
             conn.execute('ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
             conn.execute('INSERT INTO application_migrations VALUES (19)')
+        if not conn.execute('SELECT 1 FROM application_migrations WHERE version=20').fetchone():
+            conn.execute("ALTER TABLE conversations ADD COLUMN project TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE memory_items ADD COLUMN project TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE memory_items ADD COLUMN expires_at TEXT")
+            conn.execute('INSERT INTO application_migrations VALUES (20)')

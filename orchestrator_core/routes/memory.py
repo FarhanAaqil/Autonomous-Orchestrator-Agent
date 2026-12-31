@@ -38,7 +38,7 @@ router = APIRouter(prefix="/memory", tags=["Memory"])
 def _to_response(rec: MemoryItemRecord) -> MemoryItemResponse:
     """Map MemoryItemRecord to API response shape."""
     return MemoryItemResponse(
-        id=rec.id,
+        id=rec.id, project=rec.project, expires_at=rec.expires_at,
         kind=rec.kind,
         key=rec.key,
         value=rec.value,
@@ -172,3 +172,18 @@ def summarize_conversation_session(
             detail=f"No messages found for session '{session_id}' to summarize.",
         )
     return _to_response(rec)
+
+
+@router.put('/{item_id}/scope')
+def set_scope(item_id: str, project: str = Query('', max_length=80), days: int = Query(0, ge=0, le=3650),
+              db=Depends(get_db_connection), owner=Depends(request_owner)):
+    from datetime import datetime, timedelta, timezone
+    item = get_memory_item(item_id, db, owner=owner)
+    if not item or item.deleted:
+        raise HTTPException(404, 'Memory unavailable')
+    expires = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat() if days else None
+    with db:
+        db.execute("""UPDATE memory_items SET project=?,expires_at=?,pending_review=1,vector_synced_at=NULL
+                      WHERE id=? AND COALESCE(user_id,'')=? AND deleted=0""",
+                   (project.strip(), expires, item_id, owner or ''))
+    return {'pending_review': True}
