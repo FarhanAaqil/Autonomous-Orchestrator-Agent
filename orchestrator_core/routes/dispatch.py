@@ -460,7 +460,7 @@ def dispatch_command(
 def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Optional[str] = Depends(request_owner)):
     """
     Classify and stream responses in real-time via Server-Sent Events (§5c No-Lag).
-    Provider output is buffered within its deadline; no first-token latency is promised.
+    General replies stream under a bounded deadline.
     """
     if body.conversation_id:
         check_db = get_db()
@@ -557,9 +557,14 @@ def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Opti
             # 5. Execution (streaming for general_chat_agent, handler for specialized agents)
             if agent_name == "general_chat_agent":
                 from orchestrator_core.agents import general_chat_agent
-                for token in general_chat_agent.stream_llm(body.command, context_history=history_text, memory_context=context['memory_context']):
-                    accumulated_output.append(token)
-                    yield f"event: token\ndata: {json.dumps({'token': token})}\n\n"
+                try:
+                    for token in general_chat_agent.stream_llm(body.command, context_history=history_text, memory_context=context['memory_context']):
+                        accumulated_output.append(token)
+                        yield f"event: token\ndata: {json.dumps({'token': token})}\n\n"
+                except RuntimeError as exc:
+                    detail = "Model rate limit reached. Wait before trying again." if "rate limit" in str(exc) else "Model unavailable. Check your provider and retry."
+                    yield f"event: error\ndata: {json.dumps({'error': 'MODEL_UNAVAILABLE', 'detail': detail})}\n\n"
+                    return
                 full_text = "".join(accumulated_output)
                 action_type = None
                 approval_id = None

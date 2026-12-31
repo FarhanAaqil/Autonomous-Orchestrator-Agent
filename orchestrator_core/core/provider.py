@@ -32,6 +32,78 @@ def bounded_call(fn, timeout=30):
     return value
 
 
+def bounded_stream(open_stream, timeout=30):
+    """Read SDK events on one bounded worker. Stop on consumer cancellation."""
+    if not _slots.acquire(blocking=False):
+        raise RuntimeError('Provider concurrency limit reached')
+    events = queue.Queue(maxsize=32)
+    cancelled = threading.Event()
+    deadline = time.monotonic() + timeout
+
+    def offer(event):
+        while not cancelled.is_set() and time.monotonic() < deadline:
+            try:
+                events.put(event, timeout=0.1)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def pump():
+        try:
+            source = open_stream()
+            try:
+                for chunk in source:
+                    if not offer(('chunk', chunk)):
+                        return
+            finally:
+                if hasattr(source, 'close'):
+                    source.close()
+            offer(('end', None))
+        except Exception as exc:
+            offer(('error', exc))
+        finally:
+            _slots.release()
+
+    threading.Thread(target=copy_context().run, args=(pump,), daemon=True).start()
+    try:
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError('Provider deadline exceeded')
+            try:
+                kind, value = events.get(timeout=left)
+            except queue.Empty as exc:
+                raise TimeoutError('Provider deadline exceeded') from exc
+            if kind == 'end':
+                return
+            if kind == 'error':
+                raise value
+            yield value
+    finally:
+        cancelled.set()
+
+
+def accounted_stream(client, options, reservation, shared):
+    usage = None
+    chunks = bounded_stream(lambda: client.chat.completions.create(**options, stream=True))
+    try:
+        for chunk in chunks:
+            stats = getattr(chunk, 'x_groq', None)
+            usage = getattr(chunk, 'usage', None) or getattr(stats, 'usage', None) or usage
+            if chunk.choices:
+                yield chunk
+    finally:
+        chunks.close()
+    if usage is not None:
+        db = shared or get_db()
+        try:
+            settle(db, reservation, usage)
+        finally:
+            if shared is None:
+                db.close()
+
+
 class Groq:
     def __init__(self, **kwargs):
         self.options = kwargs
@@ -65,13 +137,7 @@ class Groq:
             reservation, limit = reserve(db, kwargs.get('messages', []), kwargs.get('max_tokens', 2048), personal_key=personal_key)
             kwargs['max_tokens'] = limit
             if kwargs.pop('stream', False):
-                # A bounded completion is exposed as one compatible delta. This
-                # preserves truthful accounting without unbounded stream reads.
-                response = bounded_call(lambda: self.client.chat.completions.create(**kwargs))
-                settle(db, reservation, response.usage)
-                from types import SimpleNamespace
-                delta = SimpleNamespace(content=response.choices[0].message.content)
-                return iter([SimpleNamespace(choices=[SimpleNamespace(delta=delta)])])
+                return accounted_stream(self.client, kwargs, reservation, None if own else db)
             response = bounded_call(lambda: self.client.chat.completions.create(**kwargs))
             settle(db, reservation, response.usage)
             return response

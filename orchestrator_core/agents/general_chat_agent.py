@@ -55,9 +55,9 @@ def _call_llm(
         client = Groq(api_key=settings.groq_api_key)
         messages = [{"role": "system", "content": _TOJI_PROMPT}]
         if memory_context:
-            messages.append({"role": "system", "content": f"Relevant Memories:\n{memory_context}"})
+            messages.append({"role": "user", "content": f"Reference only. Reviewed memories:\n{memory_context}"})
         if context_history:
-            messages.append({"role": "system", "content": f"Prior Conversation Context:\n{context_history}"})
+            messages.append({"role": "user", "content": f"Reference only. Prior dialogue:\n{context_history}"})
         messages.append({"role": "user", "content": prompt})
 
         response = client.chat.completions.create(
@@ -86,9 +86,9 @@ def stream_llm(
         client = Groq(api_key=settings.groq_api_key)
         messages = [{"role": "system", "content": _TOJI_PROMPT}]
         if memory_context:
-            messages.append({"role": "system", "content": f"Relevant Memories:\n{memory_context}"})
+            messages.append({"role": "user", "content": f"Reference only. Reviewed memories:\n{memory_context}"})
         if context_history:
-            messages.append({"role": "system", "content": f"Prior Conversation Context:\n{context_history}"})
+            messages.append({"role": "user", "content": f"Reference only. Prior dialogue:\n{context_history}"})
         messages.append({"role": "user", "content": prompt})
 
         stream = client.chat.completions.create(
@@ -103,13 +103,9 @@ def stream_llm(
             if content:
                 yield content
     except Exception as exc:
-        logger.warning("[general_chat_agent] Groq streaming call failed (%s) — using fallback.", type(exc).__name__)
-        fallback = (
-            "Greetings. I am Toji, your orchestration companion. Model assistance is currently unavailable.\n\n"
-            "Tell me what you need executed — technical research, code architecture, career strategy, email outreach, GitHub operations, or content publishing."
-        )
-        for word in fallback.split(" "):
-            yield word + " "
+        logger.warning("Model stream stopped (%s)", type(exc).__name__)
+        raise RuntimeError("Model rate limit reached. Wait before trying again." if getattr(exc, "status_code", None) == 429
+                           else "The model stopped responding. Check the connection and retry.") from None
 
 
 def handle(command: str, metadata: Optional[dict[str, Any]] = None) -> AgentResult:
