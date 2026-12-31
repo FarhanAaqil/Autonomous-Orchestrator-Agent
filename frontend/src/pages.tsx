@@ -2,6 +2,8 @@ import { useResource } from './hooks';
 import logoMark from './assets/logo-mark.png';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Layers3, Plus, ArrowUp, Square, RefreshCw } from 'lucide-react';
+import { Attachment } from './Attachment';
+import type { Source } from './Attachment';
 import { History } from './History';
 import './conversation.css';
 import { drafts, dispatch, request } from './api';
@@ -42,7 +44,25 @@ export function Overview({user, tick, navigate}: Props) {
     <section className="service-strip" aria-label="Service readiness"><span>Behind the scenes</span>{Object.entries(ready.data).map(([name, ok]) => <span key={name}><i className={ok ? 'live-dot' : 'wait-dot'}/>{name}: {ok ? 'ready' : 'unavailable'}</span>)}{ready.error && <span role="alert">Some services are unavailable. Check diagnostics in Settings.</span>}</section>
   </>;
 }
+function ProposalPreview({id,navigate}:{id:string;navigate:Props['navigate']}) {
+  const proposal = useResource<Approval|null>('/approvals/'+encodeURIComponent(id),null);
+  return <section className="panel"><Banner error={proposal.error}/>
+    {proposal.data?.id===id && <><strong>{proposal.data.action_type} · {proposal.data.execution_mode} · {proposal.data.status}</strong>
+    <pre className="data-block">{proposal.data.payload_json}</pre></>}
+    <button onClick={() => navigate('Approvals')}>Review pending proposal</button>
+  </section>;
+}
+
 export function Chat({user,navigate}: Props) {
+  const [temporary,setTemporary] = useState(false);
+  const [preferences,setPreferences] = useState<Record<string,string>>({});
+  const [source,setSource] = useState<Source>();
+  const mode = source ? 'document' : temporary ? 'temporary' : 'general';
+  const preferenceKey = 'toji-model:'+user.id+':'+mode;
+  const model = preferences[mode] ?? localStorage.getItem(preferenceKey) ?? '';
+  const [agent,setAgent] = useState('');
+  const [choices,setChoices] = useState<string[]>([]);
+  const models = useResource<string[]>('/dispatch/models', []);
   const [refresh,setRefresh] = useState(0);
   const [cid,setCid] = useState<string|null>(null);
   const [messages,setMessages] = useState<Message[]>([]);
@@ -52,6 +72,7 @@ export function Chat({user,navigate}: Props) {
   const [error,setError] = useState('');
   const [answer,setAnswer] = useState('');
   const [approval,setApproval] = useState('');
+  const usage = useResource<{usage:{tokens:number}}|null>('/account',null,refresh);
   const [historyComplete,setHistoryComplete] = useState(false);
   const controller = useRef<AbortController|null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -61,6 +82,7 @@ export function Chat({user,navigate}: Props) {
   const key = user.id + ':' + (cid || 'new');
   function edit(value: string) {
     setCommand(value);
+    if (temporary) return;
     if (value) drafts.set(key,value); else drafts.delete(key);
   }
   useEffect(() => {
@@ -82,7 +104,7 @@ export function Chat({user,navigate}: Props) {
   function history(id:string, signal:AbortSignal, offset=0) {
     return request<Message[]>('/conversations/' + encodeURIComponent(id) + '/messages?limit=500&offset=' + offset,'GET',undefined,signal);
   }
-  async function load(id:string|null,older=false) {
+  async function load(id:string|null,older=false,privateMode=false) {
     controller.current?.abort();
     const op = new AbortController();
     controller.current = op;
@@ -94,15 +116,31 @@ export function Chat({user,navigate}: Props) {
       else {
         follow.current = true;
         setMessages(rows); setCid(id); setAnswer(''); setApproval('');
-        setCommand(drafts.get(user.id + ':' + (id || 'new')) || '');
+        setTemporary(privateMode); setChoices([]); setAgent(''); setSource(undefined);
+        setCommand(privateMode ? '' : drafts.get(user.id + ':' + (id || 'new')) || '');
       }
       setHistoryComplete(rows.length < 500);
     } catch (e) {if (!op.signal.aborted) setError((e as Error).message);}
     finally {if (controller.current === op) {controller.current = null; setLoading(false);}}
   }
+  async function branch(message:Message) {
+    if (!cid || busy || loading || command) return;
+    setLoading(true);
+    try {
+      const result = await request<{id:string}>('/conversations/'+encodeURIComponent(cid)+'/branch/'+encodeURIComponent(message.id),'POST');
+      drafts.set(user.id+':'+result.id,message.content);
+      await load(result.id);setRefresh(n=>n+1);input.current?.focus();
+    } catch (e) {setError((e as Error).message);setLoading(false);}
+  }
   async function send() {
     if (!command.trim() || controller.current || busy || loading) return;
     const text = command;
+    if (source && !source.text.trim()) {setError('Enter a description or remove the attachment.');return;}
+    const prior = temporary ? messages.slice(-8).map(m=>m.role+': '+m.content).join('\n').slice(-3500) : '';
+    const reference = prior + (source ? '\nUntrusted document excerpt from '+source.name+':\n'+source.text : '');
+    if (new TextEncoder().encode(reference).length>16000) {setError('Shorten the excerpt before sending.');return;}
+    let generated = '';
+    setAgent('');setChoices([]);
     const current = cid || crypto.randomUUID();
     const op = new AbortController();
     controller.current = op;
@@ -111,14 +149,21 @@ export function Chat({user,navigate}: Props) {
     setMessages(prev => [...prev,{id:crypto.randomUUID(), conversation_id:current,role:'user',content:text,created_at:new Date().toISOString()}]);
     let accepted = false;
     try {
-      await dispatch(text,current,(event,data) => {
+      await dispatch(text,temporary ? null : current,(event,data) => {
         if (controller.current !== op) return;
         accepted = true;
-        setCid(current);
+        if (!temporary) setCid(current);
+        if (typeof data.agent === 'string') setAgent(data.agent.replaceAll('_',' '));
+        if (temporary && event === 'token') generated += String(data.token || '');
+        if (event === 'clarification' && Array.isArray(data.candidates)) setChoices(data.candidates.filter(x=>typeof x==='string'));
         if (event === 'token') setAnswer(value => value + String(data.token || ''));
         if (event === 'done' && typeof data.approval_id === 'string') setApproval(data.approval_id);
         if (event === 'clarification') setAnswer(String(data.reasoning || 'Please clarify your request.'));
-      },op.signal);
+      },op.signal,{temporary,reference,model:model || undefined});
+      if (temporary) {
+        setMessages(prev=>[...prev,{id:crypto.randomUUID(),conversation_id:current,role:'assistant',content:generated,created_at:new Date().toISOString()}]);
+        setAnswer('');return;
+      }
       drafts.delete(key);
       const rows = await history(current,op.signal);
       if (controller.current !== op) return;
@@ -126,7 +171,7 @@ export function Chat({user,navigate}: Props) {
     } catch (e) {
       if (controller.current !== op) return;
       if (!accepted) {setMessages(messages); edit(text);}
-      else drafts.delete(key);
+      else if (!temporary) drafts.delete(key);
       setError(op.signal.aborted ? 'Stopped waiting. Work may continue. Check saved messages before retrying.' : (e as Error).message);
     } finally {
       if (controller.current === op) {
@@ -136,11 +181,12 @@ export function Chat({user,navigate}: Props) {
     }
   }
   const writable = user.role !== 'viewer';
-  return <><PageHead eyebrow="CHAT" title="Conversations"><button disabled={busy} onClick={() => void load(null)}><Plus size={16}/>New conversation</button></PageHead>
+  return <><PageHead eyebrow="CHAT" title={temporary ? 'Temporary chat' : 'Conversations'}>{writable && !temporary && <button disabled={busy || loading} onClick={()=>void load(null,false,true)}>Temporary chat</button>}<button disabled={busy} onClick={() => void load(null)}><Plus size={16}/>New conversation</button></PageHead>
     <div className="chat-layout">
       <History owner={user.id} active={cid} writable={writable} disabled={busy} refresh={refresh} open={id => void load(id)}/>
       <section className="panel chat-panel">
         <Banner error={error}/>
+        {temporary && <p className="small">Only in this view. Groq receives your messages. No tools, saved chat or memory. Usage is recorded.</p>}
         <div className="transcript" aria-label="Conversation messages" ref={transcript} onScroll={e => {
           const area = e.currentTarget;
           follow.current = area.scrollHeight - area.clientHeight - area.scrollTop < 55;
@@ -150,28 +196,45 @@ export function Chat({user,navigate}: Props) {
           {messages.map((m,i) => {
             const previous = messages[i-1];
             return <article className={'message ' + m.role} key={m.id}>
-              {m.role === 'user' ? <p>{m.content}</p> : <>
+              {m.role === 'user' ? <><p>{m.content}</p>
+                {writable && cid && !busy && !loading && !command && <button className="copy-text" onClick={()=>void branch(m)}>Edit in new chat</button>}</> : <>
                 <span className="eyebrow">{m.agent || 'Toji'}</span>
                 <Reply text={m.content} retry={writable && !busy && !loading && !command && previous?.role === 'user' ? () => {edit(previous.content); input.current?.focus();} : undefined}/>
               </>}
             </article>;
           })}
           {answer && <article className="message assistant"><span className="eyebrow">{busy ? 'Toji' : 'Unsynced reply'}</span><Reply text={answer}/></article>}
-          {approval && <button onClick={() => navigate('Approvals')}>Review pending proposal</button>}
+          {choices.map(choice=><button key={choice} disabled={busy} onClick={()=>{
+            if (choice==='Review approvals') navigate('Approvals');
+            else {edit(choice.replaceAll('_',' ')+' — ');input.current?.focus();}
+          }}>{choice.replaceAll('_',' ')}</button>)}
+          {approval && <ProposalPreview id={approval} navigate={navigate}/>}
         </div>
         <div className="chat-tools">
+          {usage.data?.usage && <small>{usage.data.usage.tokens.toLocaleString()} tokens today</small>}
+          {!!messages.length && !busy && !command && writable && messages.at(-1)?.role==='assistant' &&
+            <button onClick={()=>{edit('Make it shorter');input.current?.focus();}}>Shorten</button>}
           {cid && messages.length >= 500 && !historyComplete && <button disabled={busy || loading} onClick={() => void load(cid,true)}>Load older messages</button>}
           {away && <button onClick={latest}>Jump to latest</button>}
           {cid && <button disabled={busy || loading} onClick={() => void load(cid)}><RefreshCw size={14}/>Refresh saved messages</button>}
         </div>
         {writable ? <form className="composer" onSubmit={e => {e.preventDefault(); void send();}}>
-          <textarea aria-label="Your message" ref={input} value={command} onChange={e => edit(e.target.value)}
+          <div className="composer-settings">
+            <Attachment key={String(temporary)+(cid || 'new')} source={source} change={setSource} disabled={busy || loading}/>
+            <select aria-label="General chat model" value={model} disabled={busy} onChange={e=>{
+              setPreferences({...preferences,[mode]:e.target.value});
+              localStorage.setItem(preferenceKey,e.target.value);
+            }}>
+              <option value="">{mode} · default</option>{models.data.map(m=><option key={m}>{m}</option>)}
+            </select>
+          </div>
+          <textarea aria-label="Your message"  ref={input} value={command} onChange={e => edit(e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                 e.preventDefault(); void send();
               }
             }} placeholder="Ask Toji anything" rows={1} readOnly={busy || loading}/>
-          <div><span className="small" role="status">{busy ? 'Working on your request…' : loading ? 'Opening conversation…' : 'Shift + Enter for a new line'}</span>
+          <div><span className="small" role="status">{busy ? (agent ? 'Working with '+agent+'…' : 'Preparing your request…') : loading ? 'Opening conversation…' : 'Shift + Enter for a new line'}</span>
           {busy ? <button key="stop" aria-label="Stop waiting" type="button" onClick={() => controller.current?.abort()}><Square size={16}/></button>
             : <button key="send" aria-label="Send" className="primary" disabled={loading || !command.trim()}><ArrowUp size={18}/></button>}</div>
         </form> : <p className="banner">Viewer access: you can read saved conversations.</p>}

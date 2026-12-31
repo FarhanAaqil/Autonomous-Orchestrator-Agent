@@ -68,15 +68,17 @@ def get_context_slice(
 
     # 3. Always check SQLite directly for active confirmed preferences and facts
     # (acts as high-signal base layer even if vector database is empty or cold)
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
     pending_clause = "" if include_pending else "AND pending_review = 0"
     rows = db.execute(
         f"""
         SELECT id, kind, key, value, created_at
         FROM memory_items
-        WHERE deleted = 0 AND COALESCE(user_id,'')=? {pending_clause}
+        WHERE deleted = 0 AND COALESCE(user_id,'')=? AND project='' AND (expires_at IS NULL OR expires_at>?) {pending_clause}
         ORDER BY updated_at DESC
         LIMIT 10
-        """, (owner or "",)
+        """, (owner or "", now)
     ).fetchall()
 
     for r in rows:
@@ -96,9 +98,9 @@ def get_context_slice(
         f"""
         SELECT id, kind, key, value, pending_review, deleted, created_at
         FROM memory_items
-        WHERE id IN ({placeholders}) AND deleted = 0 AND COALESCE(user_id,'')=? {pending_clause}
+        WHERE id IN ({placeholders}) AND deleted = 0 AND COALESCE(user_id,'')=? AND project='' AND (expires_at IS NULL OR expires_at>?) {pending_clause}
         """,
-        list(matched_items.keys()) + [owner or ""],
+        list(matched_items.keys()) + [owner or "", now],
     ).fetchall()
 
     for r in check_rows:

@@ -136,10 +136,12 @@ def test_delete_conversation_cascades(client_with_clean_db):
     assert get_res.status_code == 404
 
 
-def test_dispatch_stream_endpoint(client_with_clean_db):
+def test_dispatch_stream_endpoint(client_with_clean_db, monkeypatch):
     """POST /dispatch/stream should stream SSE events (meta, token, done) (§5c)."""
     from unittest.mock import patch
     from orchestrator_core.models import RouterResult
+    monkeypatch.setattr("orchestrator_core.agents.general_chat_agent.stream_llm",
+                        lambda *a, **kw: iter(["First ", "second"]))
     with patch("orchestrator_core.routes.dispatch.classify",
                return_value=RouterResult(agent="general_chat_agent", confidence=1.0, reasoning="test")):
         res = client_with_clean_db.post(
@@ -150,7 +152,7 @@ def test_dispatch_stream_endpoint(client_with_clean_db):
     assert "text/event-stream" in res.headers["content-type"]
     text = res.text
     assert "event: meta" in text
-    assert "event: token" in text
+    assert text.count("event: token") == 2
     assert "event: done" in text
     assert "general_chat_agent" in text
 
@@ -175,3 +177,23 @@ def test_organize_conversations(client_with_clean_db):
     assert client.get('/conversations?archived=true').json()[0]['id'] == cid
     assert not client.patch(path, json={'archived': False}).json()['archived']
     assert client.patch('/conversations/missing', json={'pinned': True}).status_code == 404
+
+def test_revision_and_temporary_chat(client_with_clean_db, monkeypatch):
+    from orchestrator_core.agents import general_chat_agent
+    client = client_with_clean_db
+    monkeypatch.setattr(general_chat_agent, "stream_llm", lambda *args, **kwargs: iter(['Two findings']))
+    response = client.post('/dispatch/stream', json={'command':'system status', 'context':{'temporary':True}})
+    assert 'Two findings' in response.text
+    assert not client.get('/conversations').json()
+    assert client.post('/dispatch/stream',json={'command':'test','context':{'model':'not-allowed'}}).status_code == 422
+    first = {'command':'Read this', 'conversation_id':'draft', 'context':{'reference':'Example document'}}
+    assert 'Two findings' in client.post('/dispatch/stream',json=first).text
+    second = {'command':'Explain the second point', 'conversation_id':'draft'}
+    assert 'Two findings' in client.post('/dispatch/stream',json=second).text
+    second['command'] = 'publish it'
+    assert 'event: clarification' in client.post('/dispatch/stream',json=second).text
+    messages = client.get('/conversations/draft/messages').json()
+    branch = client.post('/conversations/draft/branch/'+messages[2]['id']).json()
+    assert branch['message_count'] == 2
+    assert len(client.get('/conversations/draft/messages').json()) == 6
+    assert client.post('/conversations/draft/branch/'+messages[1]['id']).status_code == 404

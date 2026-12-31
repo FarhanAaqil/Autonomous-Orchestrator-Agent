@@ -32,12 +32,14 @@ class ConversationResponse(BaseModel):
     created_at: str
     updated_at: str
     message_count: int = 0
+    project: str = ""
     pinned: bool = False
     archived: bool = False
 
 
 class ConversationEdit(BaseModel):
     title: Optional[str] = Field(None, min_length=1, max_length=120)
+    project: Optional[str] = Field(None, max_length=80)
     pinned: Optional[bool] = None
     archived: Optional[bool] = None
 
@@ -62,7 +64,7 @@ def list_conversations(
 ):
     """Filter by owner and title before applying pagination."""
     query = """
-        SELECT c.id, c.title, c.created_at, c.updated_at, c.pinned, c.archived,
+        SELECT c.id, c.title, c.created_at, c.updated_at, c.project, c.pinned, c.archived,
                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) as message_count
         FROM conversations c
         WHERE COALESCE(c.user_id,'') = ?
@@ -75,7 +77,7 @@ def list_conversations(
     return [
         ConversationResponse(
             id=row["id"],
-            title=row["title"], pinned=bool(row["pinned"]), archived=bool(row["archived"]),
+            title=row["title"], project=row["project"], pinned=bool(row["pinned"]), archived=bool(row["archived"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             message_count=row["message_count"],
@@ -119,7 +121,7 @@ def get_conversation(
     """Get conversation metadata by ID."""
     row = db.execute(
         """
-        SELECT c.id, c.title, c.created_at, c.updated_at, c.pinned, c.archived,
+        SELECT c.id, c.title, c.created_at, c.updated_at, c.project, c.pinned, c.archived,
                (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) as message_count
         FROM conversations c
         WHERE c.id = ? AND COALESCE(c.user_id,'') = ?
@@ -132,7 +134,7 @@ def get_conversation(
 
     return ConversationResponse(
         id=row["id"],
-        title=row["title"], pinned=bool(row["pinned"]), archived=bool(row["archived"]),
+        title=row["title"], project=row["project"], pinned=bool(row["pinned"]), archived=bool(row["archived"]),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         message_count=row["message_count"],
@@ -190,9 +192,9 @@ def edit_conversation(
         raise HTTPException(422, "A conversation title cannot be blank.")
     with db:
         db.execute(
-            """UPDATE conversations SET title=COALESCE(?,title), pinned=COALESCE(?,pinned),
+            """UPDATE conversations SET title=COALESCE(?,title), project=COALESCE(?,project), pinned=COALESCE(?,pinned),
                archived=COALESCE(?,archived) WHERE id=? AND COALESCE(user_id,'')=?""",
-            (title, None if change.pinned is None else int(change.pinned),
+            (title, change.project.strip() if change.project is not None else None, None if change.pinned is None else int(change.pinned),
              None if change.archived is None else int(change.archived), conversation_id, owner or ''),
         )
     return get_conversation(conversation_id, db, owner)
@@ -223,3 +225,31 @@ def delete_conversation(
         db.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
 
     return {"deleted": True, "id": conversation_id}
+
+
+@router.post("/{conversation_id}/branch/{message_id}", response_model=ConversationResponse)
+def branch_conversation(conversation_id: str, message_id: str,
+                        db: sqlite3.Connection = Depends(get_db_connection),
+                        owner: Optional[str] = Depends(request_owner)):
+    """Copy bounded earlier dialogue only. Jobs, grants and approvals stay with the original."""
+    source = get_conversation(conversation_id, db, owner)
+    message = db.execute(
+        """SELECT created_at FROM messages WHERE id=? AND conversation_id=? AND role='user'
+           AND COALESCE(user_id,'')=?""", (message_id, conversation_id, owner or '')).fetchone()
+    if not message:
+        raise HTTPException(404, 'Message not found')
+    rows = db.execute(
+        """SELECT role, content, agent, created_at FROM messages
+           WHERE conversation_id=? AND COALESCE(user_id,'')=?
+           AND (created_at<? OR (created_at=? AND id<?))
+           ORDER BY created_at DESC,id DESC LIMIT 100""",
+        (conversation_id, owner or '', message['created_at'], message['created_at'], message_id)).fetchall()
+    cid = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    with db:
+        db.execute("INSERT INTO conversations (id,title,created_at,updated_at,user_id,project) VALUES (?,?,?,?,?,?)",
+                   (cid, 'Branch of ' + source.title[:100], now, now, owner, source.project))
+        for row in reversed(rows):
+            db.execute("INSERT INTO messages (id,conversation_id,role,content,agent,created_at,user_id) VALUES (?,?,?,?,?,?,?)",
+                       (str(uuid.uuid4()), cid, row['role'], row['content'], row['agent'], row['created_at'], owner))
+    return get_conversation(cid, db, owner)

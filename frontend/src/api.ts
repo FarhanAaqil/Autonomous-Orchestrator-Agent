@@ -42,9 +42,9 @@ export function parseEvent(block: string): {event: string; data: EventData} | nu
   if (!lines.length) return null;
   return {event, data: JSON.parse(lines.join('\n')) as EventData};
 }
-export async function dispatch(command: string, conversation_id: string | null, receive: (event: string, data: EventData) => void, signal: AbortSignal) {
+export async function dispatch(command: string, conversation_id: string | null, receive: (event: string, data: EventData) => void, signal: AbortSignal, context:EventData={}) {
   const response = await fetch('/dispatch/stream', {method: 'POST', credentials: 'same-origin', signal,
-    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({command, conversation_id})});
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({command, conversation_id,context})});
   if (!response.ok) { if (response.status === 401) expired(); throw new ApiError(response.status, await response.json()); }
   if (!response.body) throw new Error('Response streaming is unavailable.');
   const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';

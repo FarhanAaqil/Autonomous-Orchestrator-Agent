@@ -243,3 +243,30 @@ test('compose a multiline message and organize the saved conversation',async ({p
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button',{name:/Workspace check/})).toHaveCount(0);
 });
+
+test('temporary messages share only an explicit excerpt and never reuse a saved thread',async ({page})=>{
+  await login(page);
+  const sent: {command:string; conversation_id:string|null; context:{reference:string;temporary:boolean}}[] = [];
+  await page.route('**/dispatch/stream',async route=>{
+    sent.push(route.request().postDataJSON());
+    const token = ['First finding. Second finding.', 'The second finding is about budget.', 'Budget.'][sent.length-1];
+    return route.fulfill({contentType:'text/event-stream',body:'event: token\ndata: '+JSON.stringify({token})+'\n\nevent: done\ndata: {}\n\n'});
+  });
+  await page.getByRole('button',{name:'Chat',exact:true}).click();
+  await page.getByRole('button',{name:'Temporary chat'}).click();
+  await page.locator('input[type=file]').setInputFiles({name:'memo.txt',mimeType:'text/plain',buffer:Buffer.from('First: time. Second: budget.')});
+  await expect(page.getByLabel('Excerpt shared with the model')).toHaveValue(/budget/);
+  expect(sent.length).toBe(0);
+  const field=page.getByLabel('Your message');
+  for (const [index,command] of ['Summarize','Explain the second finding','Make it shorter'].entries()){
+    await field.fill(command);await field.press('Enter');
+    await expect(page.locator('.message.assistant .reply')).toHaveCount(index+1);
+    await expect(field).toBeEditable();
+  }
+  expect(sent.every(row=>row.context.temporary && !row.conversation_id)).toBeTruthy();
+  expect(sent[2].context.reference).toContain('Second: budget.');
+  expect(sent[2].context.reference).toContain('The second finding is about budget.');
+  await page.getByRole('button',{name:'New conversation'}).click();
+  await expect(page.getByLabel('Excerpt shared with the model')).toHaveCount(0);
+  await expect(page.locator('.message')).toHaveCount(0);
+});
