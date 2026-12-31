@@ -50,3 +50,6 @@
 .attachment details p{font-size:12px}
 .chat-panel .composer .attachment button{border-radius:10px;padding:6px}
 .chat-panel .user .copy-text{display:block;margin-left:auto;font-size:11px;padding:6px;background:transparent;border:0}
+
+.chat-panel .chat-tools{align-items:center;flex-wrap:wrap}
+.chat-panel .chat-tools small{margin-right:auto;font-size:11px}

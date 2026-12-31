@@ -44,10 +44,22 @@ export function Overview({user, tick, navigate}: Props) {
     <section className="service-strip" aria-label="Service readiness"><span>Behind the scenes</span>{Object.entries(ready.data).map(([name, ok]) => <span key={name}><i className={ok ? 'live-dot' : 'wait-dot'}/>{name}: {ok ? 'ready' : 'unavailable'}</span>)}{ready.error && <span role="alert">Some services are unavailable. Check diagnostics in Settings.</span>}</section>
   </>;
 }
+function ProposalPreview({id,navigate}:{id:string;navigate:Props['navigate']}) {
+  const proposal = useResource<Approval|null>('/approvals/'+encodeURIComponent(id),null);
+  return <section className="panel"><Banner error={proposal.error}/>
+    {proposal.data?.id===id && <><strong>{proposal.data.action_type} · {proposal.data.execution_mode} · {proposal.data.status}</strong>
+    <pre className="data-block">{proposal.data.payload_json}</pre></>}
+    <button onClick={() => navigate('Approvals')}>Review pending proposal</button>
+  </section>;
+}
+
 export function Chat({user,navigate}: Props) {
   const [temporary,setTemporary] = useState(false);
-  const [model,setModel] = useState('');
+  const [preferences,setPreferences] = useState<Record<string,string>>({});
   const [source,setSource] = useState<Source>();
+  const mode = source ? 'document' : temporary ? 'temporary' : 'general';
+  const preferenceKey = 'toji-model:'+user.id+':'+mode;
+  const model = preferences[mode] ?? localStorage.getItem(preferenceKey) ?? '';
   const [agent,setAgent] = useState('');
   const [choices,setChoices] = useState<string[]>([]);
   const models = useResource<string[]>('/dispatch/models', []);
@@ -60,7 +72,7 @@ export function Chat({user,navigate}: Props) {
   const [error,setError] = useState('');
   const [answer,setAnswer] = useState('');
   const [approval,setApproval] = useState('');
-  const proposal = useResource<Approval|null>(approval ? '/approvals/'+encodeURIComponent(approval) : '/auth/session',null);
+  const usage = useResource<{usage:{tokens:number}}|null>('/account',null,refresh);
   const [historyComplete,setHistoryComplete] = useState(false);
   const controller = useRef<AbortController|null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -142,7 +154,7 @@ export function Chat({user,navigate}: Props) {
         accepted = true;
         if (!temporary) setCid(current);
         if (typeof data.agent === 'string') setAgent(data.agent.replaceAll('_',' '));
-        if (event === 'token') generated += String(data.token || '');
+        if (temporary && event === 'token') generated += String(data.token || '');
         if (event === 'clarification' && Array.isArray(data.candidates)) setChoices(data.candidates.filter(x=>typeof x==='string'));
         if (event === 'token') setAnswer(value => value + String(data.token || ''));
         if (event === 'done' && typeof data.approval_id === 'string') setApproval(data.approval_id);
@@ -196,12 +208,12 @@ export function Chat({user,navigate}: Props) {
             if (choice==='Review approvals') navigate('Approvals');
             else {edit(choice.replaceAll('_',' ')+' — ');input.current?.focus();}
           }}>{choice.replaceAll('_',' ')}</button>)}
-          {approval && <section className="panel">
-            {proposal.data?.id===approval && <><strong>{proposal.data.action_type} · {proposal.data.execution_mode} · {proposal.data.status}</strong>
-            <pre className="data-block">{proposal.data.payload_json}</pre></>}
-            <button onClick={() => navigate('Approvals')}>Review pending proposal</button></section>}
+          {approval && <ProposalPreview id={approval} navigate={navigate}/>}
         </div>
         <div className="chat-tools">
+          {usage.data?.usage && <small>{usage.data.usage.tokens.toLocaleString()} tokens today</small>}
+          {!!messages.length && !busy && !command && writable && messages.at(-1)?.role==='assistant' &&
+            <button onClick={()=>{edit('Make it shorter');input.current?.focus();}}>Shorten</button>}
           {cid && messages.length >= 500 && !historyComplete && <button disabled={busy || loading} onClick={() => void load(cid,true)}>Load older messages</button>}
           {away && <button onClick={latest}>Jump to latest</button>}
           {cid && <button disabled={busy || loading} onClick={() => void load(cid)}><RefreshCw size={14}/>Refresh saved messages</button>}
@@ -209,8 +221,11 @@ export function Chat({user,navigate}: Props) {
         {writable ? <form className="composer" onSubmit={e => {e.preventDefault(); void send();}}>
           <div className="composer-settings">
             <Attachment key={String(temporary)+(cid || 'new')} source={source} change={setSource} disabled={busy || loading}/>
-            <select aria-label="General chat model" value={model} disabled={busy} onChange={e=>setModel(e.target.value)}>
-              <option value="">Default model</option>{models.data.map(m=><option key={m}>{m}</option>)}
+            <select aria-label="General chat model" value={model} disabled={busy} onChange={e=>{
+              setPreferences({...preferences,[mode]:e.target.value});
+              localStorage.setItem(preferenceKey,e.target.value);
+            }}>
+              <option value="">{mode} · default</option>{models.data.map(m=><option key={m}>{m}</option>)}
             </select>
           </div>
           <textarea aria-label="Your message"  ref={input} value={command} onChange={e => edit(e.target.value)}
