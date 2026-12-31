@@ -1,4 +1,11 @@
 """One bounded source of recent dialogue and reviewed, attributed memory."""
+import re
+
+
+def terms(value):
+    return {w for w in re.findall(r"\w+", value.casefold()) if len(w) >= 3}
+
+
 def clip(text, budget):
     return text.encode('utf-8')[:max(0,budget)].decode('utf-8', errors='ignore')
 
@@ -22,7 +29,16 @@ def build_context(db, conversation_id, query='', budget=6000, owner=None):
     history = ''.join(reversed(recent))
     memories = []
     remaining = budget-len(history.encode('utf-8'))
-    for row in db.execute("SELECT id,value,source_session_id,source_message_id FROM memory_items WHERE pending_review=0 AND deleted=0 AND COALESCE(user_id,'')=? ORDER BY updated_at DESC,id DESC LIMIT 20", (owner or '',)).fetchall():
+    candidates = db.execute(
+        """SELECT id,key,value,source_session_id,source_message_id FROM memory_items
+           WHERE pending_review=0 AND deleted=0 AND COALESCE(user_id,'')=?
+           ORDER BY updated_at DESC,id DESC LIMIT 100""", (owner or '',)).fetchall()
+    words = terms(query)
+    def score(item):
+        matched = words & terms((item['key'] or '') + ' ' + item['value'][:4000])
+        return len(matched), bool(conversation_id and item['source_session_id'] == conversation_id)
+
+    for row in sorted(candidates, key=score, reverse=True)[:20]:
         text = f"[Reviewed memory {row['id']}; session={row['source_session_id']}; message={row['source_message_id']}] {row['value']}\n"
         text = clip(text, remaining)
         memories.append(text)

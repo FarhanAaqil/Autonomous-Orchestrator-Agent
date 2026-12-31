@@ -79,6 +79,7 @@ def stream_llm(
     prompt: str,
     context_history: Optional[str] = None,
     memory_context: Optional[str] = None,
+    model: Optional[str] = None,
 ):
     """Execute Groq LLM streaming completion yielding token text deltas (§5c)."""
     settings = get_settings()
@@ -92,7 +93,7 @@ def stream_llm(
         messages.append({"role": "user", "content": prompt})
 
         stream = client.chat.completions.create(
-            model=settings.router_model,
+            model=model or settings.router_model,
             messages=messages,
             temperature=0.7,
             max_tokens=2048,

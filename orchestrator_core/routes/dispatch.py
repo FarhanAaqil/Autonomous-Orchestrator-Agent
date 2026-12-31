@@ -14,7 +14,7 @@ import time
 from typing import Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 import json
 from pydantic import BaseModel
@@ -310,6 +310,29 @@ class DispatchRequest(BaseModel):
     conversation_id: Optional[str] = None
 
 
+def dialogue_route(command, history, draft=False):
+    """Revision requests use the prior text without re-running any earlier action."""
+    import re
+    normalized = command.strip().casefold().rstrip('.?!')
+    if draft or (history and re.match(
+            r"^(?:(?:please|can you|could you) )?(?:make (?:that|it|this) |shorten |rewrite |summarize (?:that|it)|"
+            r"explain (?:the |that|it|point)|expand on |what about (?:that|the)|translate (?:that|it)|continue$)", normalized)):
+        return RouterResult(agent='general_chat_agent', confidence=1.0, reasoning='Discuss prior text without executing tools')
+    if history and normalized in {'send it', 'send that', 'publish it', 'go ahead', 'do it', 'approve it'}:
+        return ClarificationNeeded(candidates=['Review approvals', 'Revise the draft'],
+                                   reasoning='Choose a specific proposal in Approvals or revise the text first.')
+    return classify(command)
+
+
+@router.get('/models')
+def chat_models():
+    from orchestrator_core.config import get_settings
+    import os
+    default = get_settings().router_model
+    extra = [v.strip() for v in os.getenv('TOJI_CHAT_MODELS', '').split(',') if v.strip()]
+    return list(dict.fromkeys([default, *extra]))
+
+
 @router.post("", response_model=None)
 def dispatch_command(
     body: DispatchRequest,
@@ -374,7 +397,7 @@ def dispatch_command(
         return op_result
 
     # 4. Route command
-    classification = classify(body.command)
+    classification = dialogue_route(body.command, history_text)
 
     if isinstance(classification, ClarificationNeeded):
         logger.info("Dispatch blocked — clarification needed: %s", classification.candidates)
@@ -462,6 +485,16 @@ def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Opti
     Classify and stream responses in real-time via Server-Sent Events (§5c No-Lag).
     General replies stream under a bounded deadline.
     """
+    model = body.context.get('model')
+    if model is not None and model not in chat_models():
+        raise HTTPException(422, 'Choose an available model')
+    temporary = body.context.get('temporary') is True
+    reference = body.context.get('reference', '')
+    if not isinstance(reference, str) or len(reference.encode('utf-8')) > 16000:
+        raise HTTPException(422, 'Use a shorter document excerpt')
+    draft_only = temporary or bool(reference) or body.context.get('draft_only') is True
+    if temporary and body.conversation_id:
+        raise HTTPException(422, 'Temporary chats cannot use saved conversations')
     if body.conversation_id:
         check_db = get_db()
         try:
@@ -475,6 +508,18 @@ def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Opti
         db = get_db()
         try:
             require_execution(db)
+            if temporary:
+                from orchestrator_core.agents.general_chat_agent import stream_llm
+                require_execution(db, 'general_chat_agent')
+                yield 'event: meta\ndata: {"agent":"general_chat_agent"}\n\n'
+                try:
+                    for part in stream_llm(body.command, context_history=reference, model=model):
+                        yield f"event: token\ndata: {json.dumps({'token': part})}\n\n"
+                except RuntimeError:
+                    yield 'event: error\ndata: {"detail":"Temporary chat failed. Check your model and retry."}\n\n'
+                    return
+                yield 'event: done\ndata: {}\n\n'
+                return
             # 1. Resolve or create conversation session
             cid = body.conversation_id
             if cid:
@@ -509,7 +554,7 @@ def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Opti
                 )
 
             # 3.5 Check for deterministic operational command
-            op_result = _handle_operational_command(body.command, db, cid, owner=owner)
+            op_result = None if draft_only else _handle_operational_command(body.command, db, cid, owner=owner)
             if op_result:
                 latency_ms = int((time.monotonic() - t_start) * 1000)
                 yield f"event: meta\ndata: {json.dumps({'agent': op_result.agent, 'conversation_id': cid, 'confidence': 1.0, 'reasoning': 'Deterministic operational execution'})}\n\n"
@@ -525,7 +570,7 @@ def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Opti
                 return
 
             # 4. Route command
-            classification = classify(body.command)
+            classification = dialogue_route(body.command, history_text, draft_only)
 
             if isinstance(classification, ClarificationNeeded):
                 clarification_msg = f"Clarification required: {classification.reasoning}. Options: {', '.join(classification.candidates)}"
@@ -558,7 +603,7 @@ def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Opti
             if agent_name == "general_chat_agent":
                 from orchestrator_core.agents import general_chat_agent
                 try:
-                    for token in general_chat_agent.stream_llm(body.command, context_history=history_text, memory_context=context['memory_context']):
+                    for token in general_chat_agent.stream_llm(body.command, context_history=history_text + reference, memory_context=context['memory_context'], model=model):
                         accumulated_output.append(token)
                         yield f"event: token\ndata: {json.dumps({'token': token})}\n\n"
                 except RuntimeError as exc:

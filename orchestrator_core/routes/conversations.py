@@ -223,3 +223,31 @@ def delete_conversation(
         db.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
 
     return {"deleted": True, "id": conversation_id}
+
+
+@router.post("/{conversation_id}/branch/{message_id}", response_model=ConversationResponse)
+def branch_conversation(conversation_id: str, message_id: str,
+                        db: sqlite3.Connection = Depends(get_db_connection),
+                        owner: Optional[str] = Depends(request_owner)):
+    """Copy bounded earlier dialogue only. Jobs, grants and approvals stay with the original."""
+    source = get_conversation(conversation_id, db, owner)
+    message = db.execute(
+        """SELECT created_at FROM messages WHERE id=? AND conversation_id=? AND role='user'
+           AND COALESCE(user_id,'')=?""", (message_id, conversation_id, owner or '')).fetchone()
+    if not message:
+        raise HTTPException(404, 'Message not found')
+    rows = db.execute(
+        """SELECT role, content, agent, created_at FROM messages
+           WHERE conversation_id=? AND COALESCE(user_id,'')=?
+           AND (created_at<? OR (created_at=? AND id<?))
+           ORDER BY created_at DESC,id DESC LIMIT 100""",
+        (conversation_id, owner or '', message['created_at'], message['created_at'], message_id)).fetchall()
+    cid = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    with db:
+        db.execute("INSERT INTO conversations (id,title,created_at,updated_at,user_id) VALUES (?,?,?,?,?)",
+                   (cid, 'Branch of ' + source.title[:100], now, now, owner))
+        for row in reversed(rows):
+            db.execute("INSERT INTO messages (id,conversation_id,role,content,agent,created_at,user_id) VALUES (?,?,?,?,?,?,?)",
+                       (str(uuid.uuid4()), cid, row['role'], row['content'], row['agent'], row['created_at'], owner))
+    return get_conversation(cid, db, owner)

@@ -4110,6 +4110,63 @@
         ]
       }
     },
+    "/conversations/{conversation_id}/branch/{message_id}": {
+      "post": {
+        "description": "Copy bounded earlier dialogue only. Jobs, grants and approvals stay with the original.",
+        "operationId": "branch_conversation_conversations__conversation_id__branch__message_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Branch Conversation",
+        "tags": [
+          "Conversations"
+        ]
+      }
+    },
     "/conversations/{conversation_id}/messages": {
       "get": {
         "description": "Retrieve message history for a conversation thread in chronological order.",
@@ -4230,9 +4287,33 @@
         ]
       }
     },
+    "/dispatch/models": {
+      "get": {
+        "operationId": "chat_models_dispatch_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chat Models",
+        "tags": [
+          "Routing"
+        ]
+      }
+    },
     "/dispatch/stream": {
       "post": {
-        "description": "Classify and stream responses in real-time via Server-Sent Events (\u00a75c No-Lag).\nProvider output is buffered within its deadline; no first-token latency is promised.",
+        "description": "Classify and stream responses in real-time via Server-Sent Events (\u00a75c No-Lag).\nGeneral replies stream under a bounded deadline.",
         "operationId": "dispatch_command_stream_dispatch_stream_post",
         "requestBody": {
           "content": {

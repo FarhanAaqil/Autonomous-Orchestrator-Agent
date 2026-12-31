@@ -699,6 +699,26 @@ export interface paths {
         patch: operations["edit_conversation_conversations__conversation_id__patch"];
         trace?: never;
     };
+    "/conversations/{conversation_id}/branch/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Branch Conversation
+         * @description Copy bounded earlier dialogue only. Jobs, grants and approvals stay with the original.
+         */
+        post: operations["branch_conversation_conversations__conversation_id__branch__message_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{conversation_id}/messages": {
         parameters: {
             query?: never;
@@ -740,6 +760,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dispatch/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chat Models */
+        get: operations["chat_models_dispatch_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dispatch/stream": {
         parameters: {
             query?: never;
@@ -752,7 +789,7 @@ export interface paths {
         /**
          * Dispatch Command Stream
          * @description Classify and stream responses in real-time via Server-Sent Events (§5c No-Lag).
-         *     Provider output is buffered within its deadline; no first-token latency is promised.
+         *     General replies stream under a bounded deadline.
          */
         post: operations["dispatch_command_stream_dispatch_stream_post"];
         delete?: never;
@@ -3503,6 +3540,38 @@ export interface operations {
             };
         };
     };
+    branch_conversation_conversations__conversation_id__branch__message_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_conversation_messages_conversations__conversation_id__messages_get: {
         parameters: {
             query?: {
@@ -3566,6 +3635,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_models_dispatch_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
