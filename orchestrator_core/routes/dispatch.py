@@ -7,7 +7,7 @@ and execute against the resolved agent.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import logging
 import sqlite3
 import time
@@ -310,6 +310,12 @@ class DispatchRequest(BaseModel):
     conversation_id: Optional[str] = None
 
 
+def reply_timestamp(sent_at):
+    """Keep a fast reply after its prompt even on clocks with coarse resolution."""
+    floor = datetime.fromisoformat(sent_at) + timedelta(microseconds=1)
+    return max(floor, datetime.now(timezone.utc)).isoformat()
+
+
 def dialogue_route(command, history, draft=False):
     """Revision requests use the prior text without re-running any earlier action."""
     import re
@@ -391,7 +397,7 @@ def dispatch_command(
         with db:
             db.execute(
                 "INSERT INTO messages (id, conversation_id, role, content, agent, created_at, user_id) VALUES (?, ?, 'assistant', ?, ?, ?, ?)",
-                (asst_msg_id, cid, op_result.output, op_result.agent, datetime.now(timezone.utc).isoformat(), owner),
+                (asst_msg_id, cid, op_result.output, op_result.agent, reply_timestamp(now), owner),
             )
             db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, cid))
         return op_result
@@ -407,7 +413,7 @@ def dispatch_command(
         with db:
             db.execute(
                 "INSERT INTO messages (id, conversation_id, role, content, agent, created_at, user_id) VALUES (?, ?, 'assistant', ?, 'router', ?, ?)",
-                (asst_msg_id, cid, clarification_msg, datetime.now(timezone.utc).isoformat(), owner),
+                (asst_msg_id, cid, clarification_msg, reply_timestamp(now), owner),
             )
             db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, cid))
         return JSONResponse(
@@ -472,7 +478,7 @@ def dispatch_command(
     with db:
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, content, agent, created_at, user_id) VALUES (?, ?, 'assistant', ?, ?, ?, ?)",
-            (asst_msg_id, cid, result.output, agent_name, datetime.now(timezone.utc).isoformat(), owner),
+            (asst_msg_id, cid, result.output, agent_name, reply_timestamp(now), owner),
         )
         db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, cid))
 
@@ -563,7 +569,7 @@ def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Opti
                 with db:
                     db.execute(
                         "INSERT INTO messages (id, conversation_id, role, content, agent, created_at, user_id) VALUES (?, ?, 'assistant', ?, ?, ?, ?)",
-                        (asst_msg_id, cid, op_result.output, op_result.agent, datetime.now(timezone.utc).isoformat(), owner),
+                        (asst_msg_id, cid, op_result.output, op_result.agent, reply_timestamp(now), owner),
                     )
                     db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, cid))
                 yield f"event: done\ndata: {json.dumps({'output': op_result.output, 'agent': op_result.agent, 'action_type': op_result.action_type, 'approval_id': op_result.approval_id, 'latency_ms': latency_ms, 'conversation_id': cid})}\n\n"
@@ -578,7 +584,7 @@ def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Opti
                 with db:
                     db.execute(
                         "INSERT INTO messages (id, conversation_id, role, content, agent, created_at, user_id) VALUES (?, ?, 'assistant', ?, 'router', ?, ?)",
-                        (asst_msg_id, cid, clarification_msg, datetime.now(timezone.utc).isoformat(), owner),
+                        (asst_msg_id, cid, clarification_msg, reply_timestamp(now), owner),
                     )
                     db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, cid))
                 yield f"event: clarification\ndata: {json.dumps(classification.model_dump())}\n\n"
@@ -647,7 +653,7 @@ def dispatch_command_stream(body: DispatchRequest, request: Request, owner: Opti
             with db:
                 db.execute(
                     "INSERT INTO messages (id, conversation_id, role, content, agent, created_at, user_id) VALUES (?, ?, 'assistant', ?, ?, ?, ?)",
-                    (asst_msg_id, cid, full_text, agent_name, datetime.now(timezone.utc).isoformat(), owner),
+                    (asst_msg_id, cid, full_text, agent_name, reply_timestamp(now), owner),
                 )
                 db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, cid))
 

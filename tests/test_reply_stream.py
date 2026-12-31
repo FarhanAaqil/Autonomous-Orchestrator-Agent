@@ -44,3 +44,9 @@ def test_stalled_stream_has_one_deadline():
             list(provider.bounded_stream(lambda: unblock.wait(1), timeout=0.02))
     finally:
         unblock.set()
+
+
+def test_reply_always_sorts_after_prompt():
+    from orchestrator_core.routes.dispatch import reply_timestamp
+    prompt = "2100-01-01T00:00:01.000002+00:00"
+    assert reply_timestamp(prompt) > prompt
