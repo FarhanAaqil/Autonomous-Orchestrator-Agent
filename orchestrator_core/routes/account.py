@@ -51,12 +51,51 @@ def change_plan(user_id: str, body: PlanGrant, db=Depends(get_db_connection), ow
     return account_plan(db, user_id)
 
 
+@router.get('/connections/readiness')
+def connection_readiness(desktop: bool = False, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    from orchestrator_core.core.oauth import SCOPES, configuration, require_email_beta, DESKTOP_CALLBACK
+    from orchestrator_core.core.connections import keyring, ConnectionUnavailable
+    result = {}
+    for provider, scopes in SCOPES.items():
+        item = {'scopes': scopes, 'callback': DESKTOP_CALLBACK if desktop else None, 'reason': None}
+        try:
+            keyring()
+            item['callback'] = configuration(provider, desktop=desktop)['redirect_uri']
+            if provider.startswith('gmail_'):
+                require_email_beta(db, owner)
+        except ConnectionUnavailable as exc:
+            item['reason'] = str(exc)
+        result[provider] = item
+    return result
+
+
+class BrowserReturn(BaseModel):
+    state: SecretStr
+    code: SecretStr
+
+
+@router.post('/connections/{provider}/finish')
+def desktop_return(provider: str, body: BrowserReturn, request: Request,
+                   db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    from orchestrator_core.core.oauth import complete
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    session = request.cookies.get('orchestrator_session')
+    state, code = body.state.get_secret_value(), body.code.get_secret_value()
+    if not session or not state or not code or len(state) != 43 or len(code) > 4096:
+        raise HTTPException(400, 'Invalid browser response')
+    try:
+        complete(db, owner, provider, session, state, code, desktop=True)
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400, str(exc)) from None
+    return {'connected': True}
+
+
 @router.post('/connections/{provider}/start')
-def start_connection(provider: str, request: Request, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+def start_connection(provider: str, request: Request, desktop: bool = False, db=Depends(get_db_connection), owner=Depends(personal_owner)):
     from orchestrator_core.core.oauth import begin
     from orchestrator_core.core.connections import ConnectionUnavailable
     try:
-        return {'url': begin(db, owner, provider, request.cookies.get('orchestrator_session'))}
+        return {'url': begin(db, owner, provider, request.cookies.get('orchestrator_session'), desktop=desktop)}
     except ConnectionUnavailable as exc:
         raise HTTPException(400, str(exc)) from None
 
@@ -154,3 +193,13 @@ def delete_account(body: AccountDeletion, db=Depends(get_db_connection), owner=D
     response = JSONResponse({'deleted': True}, headers={'Cache-Control': 'no-store'})
     response.delete_cookie('orchestrator_session', path='/')
     return response
+
+
+@router.post('/connections/{provider}/check')
+def verify_connection(provider: str, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    from orchestrator_core.core.personal_providers import check_provider
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    try:
+        return check_provider(db, owner, provider)
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400, str(exc)) from None

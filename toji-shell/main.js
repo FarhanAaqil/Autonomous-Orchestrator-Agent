@@ -1,5 +1,6 @@
 'use strict';
-const { app, BrowserWindow, dialog, shell, session } = require('electron');
+const {handoff} = require('./handoff');
+const { ipcMain, app, BrowserWindow, dialog, shell, session } = require('electron');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { accountExport, apiOrigin, healthy, internal, external } = require('./endpoint');
@@ -34,8 +35,37 @@ else {
         if (result.response === 1) {app.quit(); return;}
       }
     }
-    window = new BrowserWindow({show:!app.commandLine.hasSwitch('smoke-test'),width:1360,height:920,minWidth:390,minHeight:620,title:'Toji',backgroundColor:'#e4dac8',icon:path.join(__dirname,'assets/toji-tray.ico'),webPreferences:{session:workspace,devTools:!app.isPackaged,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false}});
+    window = new BrowserWindow({show:!app.commandLine.hasSwitch('smoke-test'),width:1360,height:920,minWidth:390,minHeight:620,title:'Toji',backgroundColor:'#e4dac8',icon:path.join(__dirname,'assets/toji-tray.ico'),webPreferences:{preload:path.join(__dirname,'preload.js'),session:workspace,devTools:!app.isPackaged,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false}});
     window.removeMenu();
+    let pending;
+    function trusted(event) {
+      return !window.isDestroyed() && event.sender === window.webContents
+        && event.senderFrame === window.webContents.mainFrame && new URL(event.senderFrame.url).origin === origin;
+    }
+    ipcMain.handle('models:list', async event => {
+      if (!trusted(event)) throw new Error('Workspace unavailable.');
+      const response = await fetch('http://127.0.0.1:11434/api/tags', {
+        redirect: 'error', signal: AbortSignal.timeout(3000)
+      });
+      if (!response.ok) throw new Error('Ollama unavailable.');
+      const body = await response.json();
+      if (!Array.isArray(body.models)) throw new Error('Invalid model list.');
+      return body.models.slice(0,100).map(model => model?.name)
+        .filter(name => typeof name === 'string' && name.length < 256);
+    });
+    ipcMain.handle('provider:authorize', async (event,url) => {
+      if (!trusted(event) || pending || typeof url !== 'string') throw new Error('Sign-in unavailable.');
+      pending = new AbortController();
+      try {
+        const result = await handoff(url,target => shell.openExternal(target),pending.signal);
+        if (!trusted(event)) throw new Error('Workspace changed.');
+        window.focus();
+        return result;
+      } finally {pending = undefined;}
+    });
+    ipcMain.on('provider:cancel', event => {if (trusted(event)) pending?.abort();});
+    window.webContents.on('did-start-navigation', () => pending?.abort());
+    window.on('closed', () => pending?.abort());
     // Keep keyboard input in the sandboxed page when Windows reactivates Toji.
     window.on('focus', () => {
       if (!window.isDestroyed()) window.webContents.focus();
