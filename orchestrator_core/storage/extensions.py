@@ -128,3 +128,10 @@ def migrate_extensions(conn):
                 conn.execute('ALTER TABLE workspace_cards ENABLE ROW LEVEL SECURITY')
                 conn.execute("CREATE POLICY account_owner ON workspace_cards USING (user_id=NULLIF(current_setting('app.user_id',true),'')) WITH CHECK (user_id=NULLIF(current_setting('app.user_id',true),''))")
             conn.execute('INSERT INTO application_migrations VALUES (21)')
+
+        if not conn.execute('SELECT 1 FROM application_migrations WHERE version=22').fetchone():
+            conn.execute("ALTER TABLE schedules ADD COLUMN steps_json TEXT NOT NULL DEFAULT '[]'")
+            conn.execute('ALTER TABLE jobs ADD COLUMN flow_json TEXT')
+            conn.execute('ALTER TABLE jobs ADD COLUMN recovery_json TEXT')
+            conn.execute('CREATE INDEX pending_nodes ON jobs(schedule_id,status) WHERE flow_json IS NOT NULL')
+            conn.execute('INSERT INTO application_migrations VALUES (22)')

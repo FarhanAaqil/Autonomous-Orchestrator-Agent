@@ -1,3 +1,5 @@
+import { Steps } from './Steps';
+import type { NodeStep } from './Steps';
 import { useState } from 'react';
 import { useAction, useResource } from './hooks';
 import type { Agent } from './api';
@@ -23,13 +25,14 @@ export function Routine({reload}:{reload:()=>void}) {
   const [time,clock]=useState('08:00');
   const [day,repeat]=useState('mon-fri');
   const [zone,localize]=useState(Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC');
+  const [steps,setSteps]=useState<NodeStep[]>([]);
   const [idea,write]=useState('');
   const [preview,show]=useState('');
   const [hour,minute]=time.split(':').map(Number);
   const selected=agents.data.find(a=>a.id===agent || a.id+'_agent'===agent);
-  const body={name,goal,agent:selected?.id||agent,timezone:zone,cron_expr:minute+' '+hour+' * * '+day,is_active:false};
+  const body={steps,name,goal,agent:selected?.id||agent,timezone:zone,cron_expr:minute+' '+hour+' * * '+day,is_active:false};
   const key=JSON.stringify(body);
-  const ready=!!(selected?.is_active && name.trim() && goal.trim() && time && zone && !goal.includes('owner/repository'));
+  const ready=steps.every(n=>n.goal.trim()&&(n.condition!=='contains'||n.match.trim())&&agents.data.some(a=>a.id===n.agent&&a.is_active)) && !!(selected?.is_active && name.trim() && goal.trim() && time && zone && !goal.includes('owner/repository'));
   function apply(index:number) {
     const [label,who,task]=templates[index];title(label);assign(who);describe(task);show('');
   }
@@ -63,9 +66,9 @@ export function Routine({reload}:{reload:()=>void}) {
           const result=await action.act('/schedules/preview','POST',body);
           if(result)show(key+'|'+String(result.next));
         }}>Preview timing</button>
-        {preview.startsWith(key+'|') && <><p>Next if enabled · {new Date(preview.slice(key.length+1)).toLocaleString()} on this device. No work executed. Provider access is checked at runtime.</p>
+        {preview.startsWith(key+'|') && <><p>Next if enabled · {new Date(preview.slice(key.length+1)).toLocaleString()} on this device. No work executed. {steps.length+1} steps. Provider access is checked at runtime.</p>
         <button className="primary" disabled={!ready||action.busy} onClick={async()=>{if(await action.act('/schedules','POST',body))show('saved');}}>Save paused routine</button></>}
         {preview==='saved' && <p role="status">Saved paused. Enable it below when ready.</p>}
-      </fieldset></div><Banner error={agents.error||action.error}/>
+      </fieldset></div><Steps nodes={steps} set={setSteps} agents={agents.data}/><Banner error={agents.error||action.error}/>
     </div></details>;
 }

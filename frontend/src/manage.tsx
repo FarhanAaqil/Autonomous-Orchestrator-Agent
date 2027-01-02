@@ -1,3 +1,4 @@
+import { RunHistory } from './Steps';
 import { Routine } from './Routine';
 import { LocalApps } from './LocalApps';
 import { confirmAction } from './confirmAction';
@@ -11,6 +12,7 @@ import { JobDetail } from './work';
 import { Banner, Empty, Field, Form, Json, PageHead, Pill } from './ui';
 export function Schedules({user, tick}: Props) {
   const list = useResource<Schedule[]>('/schedules', [], tick); const action = useAction(list.reload);
+  const [history,inspect]=useState('');
   const [editing, setEditing] = useState<Schedule | null>(null);
   return <><PageHead eyebrow="MAKE SPACE FOR A ROUTINE" title="A rhythm for your work."/><Banner error={list.error || action.error} notice={action.notice}/>
     {user.role !== 'viewer' && <Routine reload={list.reload}/>}
@@ -18,7 +20,9 @@ export function Schedules({user, tick}: Props) {
       const body = {name: f.get('name'), agent: f.get('agent'), goal: f.get('goal'), cron_expr: f.get('cron'), timezone: f.get('timezone'), ...(editing ? {} : {is_active: false})};
       const result = await action.act('/schedules' + (editing ? '/' + editing.id : ''), editing ? 'PATCH' : 'POST', body); if (result) setEditing(null);
     }}><Field name="name" label="Schedule name" value={editing?.name}/><Field name="agent" label="Agent identifier" value={editing?.agent || 'general_chat_agent'}/><Field name="goal" label="Goal" value={editing?.goal}/><Field name="cron" label="Cron expression" value={editing?.cron_expr || '0 8 * * *'}/><Field name="timezone" label="Timezone" value={editing?.timezone || 'Asia/Kolkata'}/><p className="small">Example: 0 8 * * * means every day at 08:00 in the selected timezone.</p></Form>{editing && <button onClick={() => setEditing(null)}>Cancel editing</button>}</details>}
-    <div className="card-list">{list.data.map(s => <article className="panel" key={s.id}><div className="section-title"><h2>{s.name}</h2><Pill value={s.is_active ? 'active' : 'paused'}/></div><p>{s.goal}</p><p className="small">{s.agent} ? {s.cron_expr} ? {s.timezone}<br/>Next: {s.next_run_at ? new Date(s.next_run_at).toLocaleString() : 'Not scheduled'}</p>{user.role !== 'viewer' && <div className="actions"><button disabled={action.busy} onClick={() => action.act('/schedules/' + s.id, 'PATCH', {is_active: !s.is_active})}>{s.is_active ? 'Pause' : 'Enable'}</button><button onClick={() => setEditing(s)}>Edit</button><button disabled={action.busy} onClick={() => action.act('/schedules/' + s.id + '/run')}>Run once</button><button disabled={action.busy} onClick={async () => {if (await confirmAction('Delete schedule "' + s.name + '"?')) void action.act('/schedules/' + s.id, 'DELETE');}}>Delete</button></div>}</article>)}{!list.loading && !list.data.length && <Empty>No schedules yet. Start with one useful routine.</Empty>}</div></>;
+    <div className="card-list">{list.data.map(s => <article className="panel" key={s.id}><div className="section-title"><h2>{s.name}</h2><Pill value={s.is_active ? 'active' : 'paused'}/></div><p>{s.goal}</p>{s.steps?.map((step,i)=><p key={i}>↳ {step.agent} · {step.condition} {step.match} → {step.goal} · Otherwise {step.otherwise||'stop'}</p>)}
+    <button onClick={()=>inspect(history===s.id?'':s.id)}>{history===s.id?'Close history':'Run history'}</button>
+    {history===s.id && <RunHistory id={s.id} writable={user.role!=='viewer'}/>}<p className="small">{s.agent} · {s.cron_expr} · {s.timezone}<br/>Next: {s.next_run_at ? new Date(s.next_run_at).toLocaleString() : 'Not scheduled'}</p>{user.role !== 'viewer' && <div className="actions"><button disabled={action.busy} onClick={() => action.act('/schedules/' + s.id, 'PATCH', {is_active: !s.is_active})}>{s.is_active ? 'Pause' : 'Enable'}</button><button onClick={() => setEditing(s)}>Edit</button>{!s.steps?.length && <button disabled={action.busy} onClick={() => action.act('/schedules/' + s.id + '/run')}>Run once</button>}<button disabled={action.busy} onClick={async () => {if (await confirmAction('Delete schedule "' + s.name + '"?')) void action.act('/schedules/' + s.id, 'DELETE');}}>Delete</button></div>}</article>)}{!list.loading && !list.data.length && <Empty>No schedules yet. Start with one useful routine.</Empty>}</div></>;
 }
 export function Memories({user, tick}: Props) {
   const [offset, setOffset] = useState(0); const [pending, setPending] = useState(false); const [editing, setEditing] = useState<Memory | null>(null);
