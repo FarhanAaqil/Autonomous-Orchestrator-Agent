@@ -270,3 +270,27 @@ test('temporary messages share only an explicit excerpt and never reuse a saved 
   await expect(page.getByLabel('Excerpt shared with the model')).toHaveCount(0);
   await expect(page.locator('.message')).toHaveCount(0);
 });
+
+test('project drafts survive reload and weekday previews stay paused', async ({page}) => {
+  await login(page);
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('Projects').click();
+  await button('New card').click();
+  await page.getByLabel('Title',{exact:true}).fill('Weekly plan');
+  await page.getByRole('combobox',{name:'Type',exact:true}).selectOption('Draft');
+  await page.getByLabel('Working document').fill('Schedule review');
+  await button('Save card').click();
+  await expect(button('Weekly plan')).toBeVisible();
+  await page.reload();
+  await button('Projects').click();
+  await button('Weekly plan').click();
+  await expect(page.getByLabel('Working document')).toHaveValue('Schedule review');
+  await button('Schedules').click();
+  await page.getByText('Design a routine',{exact:true}).click();
+  await page.getByLabel('Routine name').fill('Weekday test');
+  await button('Preview timing').click();
+  await button('Save paused routine').click();
+  await expect(page.getByRole('heading',{name:'Weekday test'})).toBeVisible();
+  const rows = await (await page.request.get('/schedules')).json();
+  expect(rows.find((r:{name:string})=>r.name==='Weekday test')).toMatchObject({is_active:false,cron_expr:'0 8 * * mon-fri'});
+});

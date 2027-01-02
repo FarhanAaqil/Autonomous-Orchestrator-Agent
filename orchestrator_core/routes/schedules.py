@@ -283,3 +283,10 @@ def run_schedule_now(
         "agent": schedule.agent,
         "goal": job.goal,
     }
+
+
+
+@router.post('/preview')
+def preview_schedule(body: ScheduleCreate, owner=Depends(request_owner)):
+    from orchestrator_core.core.scheduler import next_occurrence
+    return {'next':next_occurrence(body.cron_expr, body.timezone, datetime.now(timezone.utc))}
