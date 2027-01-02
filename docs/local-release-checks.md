@@ -1,5 +1,17 @@
 # Local PC release checks
 
+## Desktop 1.0.4
+
+The workspace changes build on the [conversation tools](https://github.com/FarhanAaqil/Autonomous-Orchestrator-Agent/pull/35), [source and inbox readers](https://github.com/FarhanAaqil/Autonomous-Orchestrator-Agent/pull/36), [project board](https://github.com/FarhanAaqil/Autonomous-Orchestrator-Agent/pull/37), [schedule editor](https://github.com/FarhanAaqil/Autonomous-Orchestrator-Agent/pull/38) and [desktop controls](https://github.com/FarhanAaqil/Autonomous-Orchestrator-Agent/pull/39).
+
+- Browser checks cover draft recovery after reload, inactive weekday creation and Ctrl+K navigation. A simulated Gmail thread checks that embedded markup remains text and that only the expected reply reaches the proposal endpoint. No live message was sent.
+- Account tests check cross-account reads, edits and deletion, including a stale revision. The scheduler preview test compares the schedule count before and after preview.
+- The Windows package is unsigned. Keep the prior desktop folder when testing a local build. Check the shortcut target and launch with `--smoke-test` while no other Toji instance is running. This exercises startup and page loading only.
+- The database advances through migrations 20 and 21. Back up before upgrading. The previous version enforces an exact schema check. To roll back, stop work, preserve a new backup, restore the pre-upgrade archive into an empty isolated database with the matching previous build, verify counts and permissions, then switch the backend and shortcut together. Reconcile new records first.
+- This local release has no verified live delivery test, autonomous multi-branch workflow editor, signed update channel or public hosting certification.
+
+## Earlier baseline
+
 Verified on 2026-12-13 for the local-PC scope. Public hosting is deferred and public registration remains disabled.
 
 - The complete local regression suite passed 468 tests without skips, including PostgreSQL tenant isolation and encrypted restore. Subsequent router/evaluation changes passed 28 focused checks; the Docker address-allocation correction passed two new checks alongside 59 existing network/browser checks.
