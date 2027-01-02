@@ -55,7 +55,7 @@ def remove_account(db, owner, password, client=None):
             db.execute('DELETE FROM audit_log WHERE actor=? OR entity_id=?', (owner, owner))
             db.execute('UPDATE jobs SET parent_job_id=NULL WHERE user_id=?', (owner,))
             db.execute('UPDATE approvals SET supersedes_id=NULL WHERE user_id=?', (owner,))
-            order = ('memory_items','job_dependencies','job_steps','job_events','execution_attempts','pipeline_steps','schedule_occurrences','provider_usage','router_eval_runs','jobs','approvals','pipeline_runs','schedules','messages','conversations','connections','oauth_states','account_tokens','sessions')
+            order = ('workspace_cards','memory_items','job_dependencies','job_steps','job_events','execution_attempts','pipeline_steps','schedule_occurrences','provider_usage','router_eval_runs','jobs','approvals','pipeline_runs','schedules','messages','conversations','connections','oauth_states','account_tokens','sessions')
             for table in order:
                 db.execute(f'DELETE FROM {table} WHERE user_id=?', (owner,))
             for name in {current['username'], current['email']}:

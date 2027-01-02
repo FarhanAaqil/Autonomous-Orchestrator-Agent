@@ -1,3 +1,4 @@
+import { Briefing } from './Board';
 import { useResource } from './hooks';
 import logoMark from './assets/logo-mark.png';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -35,6 +36,7 @@ export function Overview({user, tick, navigate}: Props) {
       ['Prepare an application', 'Help me prepare a cover letter. Ask for my experience and the role before writing it.'],
       ['Review a simulated email', 'Draft an email to demo@example.org with subject Practice review and body This is a simulation exercise, then propose sending it for my review.'],
     ].map(([label, brief]) => <button key={label} onClick={() => {sessionStorage.setItem('toji-starter', brief); navigate('Chat');}}>{label}</button>)}</div><p className="small">Templates fill a brief for you to edit. They do not start work or grant approval.</p></section><div className="stats"><button onClick={() => navigate('Jobs')}><span>Work in your queue</span><strong>{jobs.loading ? '-' : jobs.data.total}</strong><small>All saved jobs <ArrowUpRight size={15}/></small></button><button onClick={() => navigate('Approvals')}><span>Waiting for your review</span><strong>{approvals.loading ? '-' : approvals.data.total}</strong><small>Your approval matters <ArrowUpRight size={15}/></small></button><button onClick={() => navigate('Settings')}><span>Workspace status</span><strong className="word">{paused ? 'Paused' : flags.loading ? 'Checking' : 'Active'}</strong><small>{paused ? 'Automation is on hold' : 'Review controls in settings'} <ArrowUpRight size={15}/></small></button></div>
+    <Briefing navigate={navigate}/>
     <div className="section-title"><div><p className="eyebrow">A SMALL TEAM. MANY POSSIBILITIES.</p><h2>Your agent studio</h2></div><button disabled={calm} aria-pressed={graph} onClick={() => setGraph(!graph)}><Layers3 size={16}/>{graph ? 'Close 3D view' : 'Explore in 3D'}</button></div>
     {calm && <p className="small">Reduced motion is enabled. The complete agent list is available below.</p>}
     {graph && !calm && <Suspense fallback={<p role="status">Opening the optional 3D view?</p>}><Graph agents={agents.data}/></Suspense>}
