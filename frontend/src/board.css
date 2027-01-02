@@ -1,0 +1,8 @@
+.desk {display:grid;gap:1rem;grid-template-columns:minmax(0,1fr);margin-block:1rem;overflow-wrap:anywhere}
+.desk-tools {display:flex;gap:.65rem;align-items:center;flex-wrap:wrap}
+.desk-tools>* {width:auto;max-width:100%}
+.desk-grid {display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr));margin-top:1.5rem}
+.desk button {height:auto;text-align:left;white-space:normal;justify-content:flex-start}
+.desk [aria-pressed=true] {background:#823e29;color:#f8e6c9}
+.desk textarea {width:100%;line-height:1.6}
+.desk input[type=checkbox] {width:auto}
