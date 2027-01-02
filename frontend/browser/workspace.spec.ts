@@ -294,3 +294,13 @@ test('project drafts survive reload and weekday previews stay paused', async ({p
   const rows = await (await page.request.get('/schedules')).json();
   expect(rows.find((r:{name:string})=>r.name==='Weekday test')).toMatchObject({is_active:false,cron_expr:'0 8 * * mon-fri'});
 });
+
+test('keyboard page finder works with collapsed navigation', async ({page})=>{
+  await login(page);
+  await page.getByRole('button',{name:'Collapse navigation'}).click();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox',{name:'Find a workspace'}).fill('proj');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading',{name:'Projects',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Expand navigation'}).click();
+});
