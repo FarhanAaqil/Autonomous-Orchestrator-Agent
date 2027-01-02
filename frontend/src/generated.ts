@@ -1413,6 +1413,40 @@ export interface paths {
         patch: operations["update_schedule_schedules__schedule_id__patch"];
         trace?: never;
     };
+    "/schedules/{schedule_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History */
+        get: operations["history_schedules__schedule_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/schedules/{schedule_id}/recover/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Step */
+        post: operations["retry_step_schedules__schedule_id__recover__job_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/schedules/{schedule_id}/run": {
         parameters: {
             query?: never;
@@ -2401,6 +2435,8 @@ export interface components {
             is_active: boolean;
             /** Name */
             name: string;
+            /** Steps */
+            steps?: components["schemas"]["Step"][];
             /**
              * Timezone
              * @default UTC
@@ -2427,6 +2463,8 @@ export interface components {
             name: string;
             /** Next Run At */
             next_run_at?: string | null;
+            /** Steps */
+            steps?: components["schemas"]["Step"][];
             /**
              * Timezone
              * @default UTC
@@ -2456,6 +2494,34 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** Step */
+        Step: {
+            /** Agent */
+            agent: string;
+            /**
+             * Condition
+             * @default success
+             * @enum {string}
+             */
+            condition: "success" | "failure" | "contains";
+            /** Goal */
+            goal: string;
+            /**
+             * Match
+             * @default
+             */
+            match: string;
+            /**
+             * Otherwise
+             * @default
+             */
+            otherwise: string;
+            /**
+             * Share Summary
+             * @default false
+             */
+            share_summary: boolean;
         };
         /**
          * SystemFlagRecord
@@ -5260,6 +5326,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduleRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_schedules__schedule_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_step_schedules__schedule_id__recover__job_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

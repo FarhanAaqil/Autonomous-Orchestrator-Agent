@@ -2106,6 +2106,14 @@
             "title": "Name",
             "type": "string"
           },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "maxItems": 5,
+            "title": "Steps",
+            "type": "array"
+          },
           "timezone": {
             "default": "UTC",
             "title": "Timezone",
@@ -2171,6 +2179,13 @@
               }
             ],
             "title": "Next Run At"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "title": "Steps",
+            "type": "array"
           },
           "timezone": {
             "default": "UTC",
@@ -2286,6 +2301,54 @@
           "password"
         ],
         "title": "Signup",
+        "type": "object"
+      },
+      "Step": {
+        "properties": {
+          "agent": {
+            "pattern": "^(general_chat|research|email|github|career|critic|growth_content|linkedin|info)_agent$",
+            "title": "Agent",
+            "type": "string"
+          },
+          "condition": {
+            "default": "success",
+            "enum": [
+              "success",
+              "failure",
+              "contains"
+            ],
+            "title": "Condition",
+            "type": "string"
+          },
+          "goal": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Goal",
+            "type": "string"
+          },
+          "match": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Match",
+            "type": "string"
+          },
+          "otherwise": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Otherwise",
+            "type": "string"
+          },
+          "share_summary": {
+            "default": false,
+            "title": "Share Summary",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agent",
+          "goal"
+        ],
+        "title": "Step",
         "type": "object"
       },
       "SystemFlagRecord": {
@@ -6682,6 +6745,105 @@
           }
         ],
         "summary": "Update Schedule",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/schedules/{schedule_id}/history": {
+      "get": {
+        "operationId": "history_schedules__schedule_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "title": "Schedule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "History",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/schedules/{schedule_id}/recover/{job_id}": {
+      "post": {
+        "operationId": "retry_step_schedules__schedule_id__recover__job_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "title": "Schedule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Step",
         "tags": [
           "Schedules"
         ]

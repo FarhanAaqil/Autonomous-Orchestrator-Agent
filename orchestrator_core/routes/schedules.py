@@ -8,6 +8,8 @@ Supports listing, creating, toggling, cron modifications, deletion, and immediat
 from __future__ import annotations
 
 import logging
+import json
+from orchestrator_core.core.routines import Step
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -28,6 +30,7 @@ router = APIRouter(prefix="/schedules", tags=["Schedules"])
 
 
 class ScheduleRecord(BaseModel):
+    steps: list[Step] = Field(default_factory=list)
     id: str
     name: str
     agent: str
@@ -42,6 +45,7 @@ class ScheduleRecord(BaseModel):
 
 
 class ScheduleCreate(BaseModel):
+    steps: list[Step] = Field(default_factory=list,max_length=5)
     name: str = Field(min_length=1, max_length=100)
     agent: str = Field(min_length=1, max_length=50)
     goal: str = Field(min_length=1)
@@ -71,6 +75,7 @@ class ScheduleUpdate(BaseModel):
 def _row_to_schedule(row: sqlite3.Row) -> ScheduleRecord:
     d = dict(row)
     return ScheduleRecord(
+        steps=json.loads(d.get('steps_json') or '[]'),
         id=d["id"],
         name=d["name"],
         agent=d["agent"],
@@ -115,8 +120,8 @@ def create_schedule(
             require_schedule_capacity(db, owner)
         db.execute(
             """
-            INSERT INTO schedules (id, name, agent, goal, cron_expr, is_active, created_at, updated_at, timezone, next_run_at, user_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO schedules (id, name, agent, goal, cron_expr, is_active, created_at, updated_at, timezone, next_run_at, user_id, steps_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 schedule_id,
@@ -130,6 +135,7 @@ def create_schedule(
                 body.timezone,
                 following,
                 owner,
+                json.dumps([step.model_dump() for step in body.steps]),
             ),
         )
 
@@ -254,6 +260,8 @@ def run_schedule_now(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Schedule '{schedule_id}' not found")
 
     schedule = _row_to_schedule(row)
+    if schedule.steps:
+        raise HTTPException(409, 'Enable the routine to run its complete sequence on schedule')
     now = datetime.now(timezone.utc).isoformat()
 
     job = JobService.create_job(
@@ -290,3 +298,29 @@ def run_schedule_now(
 def preview_schedule(body: ScheduleCreate, owner=Depends(request_owner)):
     from orchestrator_core.core.scheduler import next_occurrence
     return {'next':next_occurrence(body.cron_expr, body.timezone, datetime.now(timezone.utc))}
+
+
+
+@router.get('/{schedule_id}/history')
+def history(schedule_id: str, db=Depends(get_db_connection), owner=Depends(request_owner)):
+    rows = db.execute("""SELECT id,thread_id,agent,status,created_at,result_json,
+        flow_json IS NOT NULL AS waiting,recovery_json IS NOT NULL AS recoverable
+        FROM jobs WHERE schedule_id=? AND COALESCE(user_id,'')=? ORDER BY created_at DESC LIMIT 50""",
+                      (schedule_id, owner or '')).fetchall()
+    return [{**dict(row),'result_json':(row['result_json'] or '')[:4000]} for row in rows]
+
+
+@router.post('/{schedule_id}/recover/{job_id}')
+def retry_step(schedule_id: str, job_id: str, db=Depends(get_db_connection), owner=Depends(request_owner)):
+    from orchestrator_core.core.routines import bind
+    with transaction(db):
+        row = db.execute("""SELECT j.* FROM jobs j JOIN schedules s ON s.id=j.schedule_id
+            WHERE j.id=? AND j.schedule_id=? AND COALESCE(j.user_id,'')=? AND COALESCE(s.user_id,'')=?
+            AND j.status='failed' AND s.is_active=1 AND (j.recovery_json IS NOT NULL)""",
+                         (job_id,schedule_id,owner or '',owner or '')).fetchone()
+        if not row or db.execute("""UPDATE jobs SET recovery_json=NULL,flow_json=NULL WHERE id=?
+            AND (recovery_json IS NOT NULL)""",(job_id,)).rowcount != 1:
+            raise HTTPException(409,'Enable the routine and select a failed step that has not been retried')
+        job = JobService.create_job(row['agent'],row['goal'],db,thread_id=row['thread_id'],schedule_id=schedule_id,owner=owner)
+        bind(db,job.id,json.loads(row['recovery_json'] or '[]'))
+        return {'job_id':job.id}

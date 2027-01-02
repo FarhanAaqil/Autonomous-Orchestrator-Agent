@@ -23,6 +23,9 @@ def tick(db, now=None):
     from orchestrator_core.jobs.dependencies import reconcile
     from orchestrator_core.jobs.reaper import reap_zombies
     now = now or datetime.now(timezone.utc)
+    from orchestrator_core.core.routines import bind, advance
+    import json
+    advance(db)
     queued = []
     for candidate in db.execute('SELECT * FROM schedules WHERE is_active=1').fetchall():
         with transaction(db):
@@ -46,6 +49,7 @@ def tick(db, now=None):
                 job = JobService.create_job(row['agent'], row['goal'], db, schedule_id=row['id'], owner=row['user_id'])
             except PlanLimitExceeded:
                 continue  # One account at its quota cannot block other schedules.
+            bind(db, job.id, json.loads(row['steps_json'] or '[]'))
             db.execute('INSERT INTO schedule_occurrences (schedule_id,due_at,job_id,user_id) VALUES (?,?,?,?)', (row['id'], due, job.id, row['user_id']))
             db.execute('UPDATE schedules SET last_run_at=?,next_run_at=? WHERE id=?', (now.isoformat(), following, row['id']))
             queued.append(job.id)
