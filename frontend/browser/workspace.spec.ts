@@ -304,3 +304,24 @@ test('keyboard page finder works with collapsed navigation', async ({page})=>{
   await expect(page.getByRole('heading',{name:'Projects',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Expand navigation'}).click();
 });
+
+test('thread preview keeps mail inert and queues only a reviewed draft', async ({page})=>{
+  await login(page);
+  let proposed:unknown;
+  await page.route('**/account/mail/read',route=>route.fulfill({json:route.request().postDataJSON().thread?
+    {messages:[{sender:'Editor',address:'editor@example.org',date:'Monday',subject:'Review',text:'<img src=x> Please review.',files:['notes.pdf'],message_id:'<note@example.org>'}],total:1}:
+    {items:[{id:'abc123',snippet:'Review notes'}]}}));
+  await page.route('**/account/mail/propose',route=>{
+    proposed=route.request().postDataJSON();
+    return route.fulfill({json:{approval_id:'fixture'}});
+  });
+  await page.getByRole('navigation').getByRole('button',{name:'Inbox',exact:true}).click();
+  await page.getByRole('button',{name:'Search Gmail'}).click();
+  await page.getByRole('button',{name:'Review notes'}).click();
+  await expect(page.getByText('<img src=x> Please review.',{exact:true})).toBeVisible();
+  await expect(page.locator('.mail-view img')).toHaveCount(0);
+  await page.getByRole('textbox',{name:/Reply to editor/}).fill('Tuesday works');
+  await page.getByRole('button',{name:'Queue reply for approval'}).click();
+  await expect(page.getByText(/Reply queued for review/)).toBeVisible();
+  expect(proposed).toEqual({thread:'abc123',message_id:'<note@example.org>',address:'editor@example.org',subject:'Review',text:'Tuesday works'});
+});
