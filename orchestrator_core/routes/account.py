@@ -320,3 +320,81 @@ def delete_card(key: str, revision: int, db=Depends(get_db_connection), owner=De
         if db.execute('DELETE FROM workspace_cards WHERE id=? AND user_id=? AND revision=?', (key,owner,revision)).rowcount != 1:
             raise HTTPException(409, 'Card changed or unavailable. Refresh and retry.')
     return {'deleted':True}
+
+
+
+class ThreadLabel(BaseModel):
+    thread: str
+    label: Literal['STARRED','IMPORTANT','INBOX','UNREAD']
+    operation: Literal['apply','remove']
+
+
+@router.post('/mail/label')
+def propose_label(body: ThreadLabel,db=Depends(get_db_connection),owner=Depends(personal_owner)):
+    from orchestrator_core.core.review_sources import mail_snapshot
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    from orchestrator_core.core.personal_providers import access_token
+    from orchestrator_core.core.oauth import SCOPES
+    from orchestrator_core.core.policy import execution_scope
+    from orchestrator_core.core.approval_gate import request_approval
+    try:
+        def snapshot(provider):
+            return mail_snapshot(access_token(db, owner, provider, SCOPES[provider]),body.thread)
+        payload = snapshot('gmail_read')
+        if snapshot('gmail_modify') != payload:
+            raise HTTPException(409,'Connect the same Gmail account and refresh this thread')
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400,str(exc)) from None
+    with execution_scope('email_agent',owner=owner):
+        return {'approval_id':request_approval('gmail_label',{**payload,**body.model_dump()},db)}
+
+
+class IssueLookup(BaseModel):
+    repo: str
+    issue_number: int = Field(gt=0)
+
+
+@router.post('/github/issue')
+def lookup_issue(body: IssueLookup,db=Depends(get_db_connection),owner=Depends(personal_owner)):
+    from orchestrator_core.core.review_sources import issue_snapshot
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    from orchestrator_core.core.personal_providers import access_token
+    try:
+        return issue_snapshot(access_token(db,owner,'github'),body.repo,body.issue_number)
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400,str(exc)) from None
+
+
+class ReviewedIssue(IssueLookup):
+    title: str = Field(min_length=1,max_length=256)
+    body: str = Field(max_length=60000)
+    updated_at: str
+
+
+@router.post('/github/propose')
+def propose_issue(body: ReviewedIssue,db=Depends(get_db_connection),owner=Depends(personal_owner)):
+    from orchestrator_core.core.policy import execution_scope
+    from orchestrator_core.core.approval_gate import request_approval
+    current = lookup_issue(body,db,owner)
+    if current['updated_at'] != body.updated_at:
+        raise HTTPException(409,'The issue changed. Reload before editing.')
+    with execution_scope('github_agent',owner=owner):
+        return {'approval_id':request_approval('github_edit_issue',body.model_dump(),db)}
+
+
+
+class LogLookup(BaseModel):
+    repo: str
+    job: int = Field(gt=0)
+
+
+@router.post('/github/log')
+def inspect_log(body: LogLookup,db=Depends(get_db_connection),owner=Depends(personal_owner)):
+    from orchestrator_core.core.review_sources import job_log
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    from orchestrator_core.core.personal_providers import access_token
+    from fastapi.responses import JSONResponse
+    try:
+        return JSONResponse(job_log(access_token(db,owner,'github'),body.repo,body.job),headers={'Cache-Control':'no-store'})
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400,str(exc)) from None

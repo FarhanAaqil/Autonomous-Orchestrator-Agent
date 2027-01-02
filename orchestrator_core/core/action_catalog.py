@@ -62,6 +62,29 @@ class CommentPayload(ActionPayload):
     body: str = Field(min_length=1, max_length=100_000)
 
 
+class MailLabel(ActionPayload):
+    account: str = Field(pattern=r'^[^@\s]+@[^@\s]+$')
+    thread: str = Field(pattern=r'^[a-fA-F0-9]{1,64}$')
+    messages: list[str] = Field(min_length=1, max_length=100)
+    label: Literal['STARRED','IMPORTANT','INBOX','UNREAD']
+    operation: Literal['apply','remove']
+
+    @field_validator('messages')
+    @classmethod
+    def valid_messages(cls, ids):
+        if any(not re.fullmatch('[a-fA-F0-9]{1,64}', key) for key in ids):
+            raise ValueError('Invalid Gmail message')
+        return ids
+
+
+class IssueEdit(ActionPayload):
+    repo: str = Field(pattern=r'^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$')
+    issue_number: int = Field(gt=0)
+    title: str = Field(min_length=1,max_length=256)
+    body: str = Field(max_length=60000)
+    updated_at: str = Field(min_length=1,max_length=64)
+
+
 class SocialPayload(ActionPayload):
     content: str = Field(min_length=1, max_length=3000)
 
@@ -75,6 +98,8 @@ class ActionSpec:
 
 
 ACTION_CATALOG = {
+    "gmail_label": ActionSpec(MailLabel, "account", frozenset({"email_agent"}), "personal"),
+    "github_edit_issue": ActionSpec(IssueEdit, "repo", frozenset({"github_agent"}), "personal"),
     "send_email": ActionSpec(EmailPayload, "to_email", frozenset({"email_agent", "orchestrator"}), "smtp"),
     "publish_hashnode": ActionSpec(HashnodePayload, "publication_id", frozenset({"growth_content_agent", "orchestrator"}), "personal"),
     "publish_devto": ActionSpec(PublicationPayload, None, frozenset({"growth_content_agent", "orchestrator"}), "personal"),

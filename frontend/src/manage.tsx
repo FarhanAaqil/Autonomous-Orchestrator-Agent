@@ -124,7 +124,7 @@ function PersonalConnections({tick}: {tick: number}) {
   const [feedback,setFeedback] = useState('');
   const [problem,setProblem] = useState('');
   const [formVersion,setFormVersion] = useState(0);
-  const providers = [['github','GitHub'],['gmail_read','Gmail reading'],['gmail_send','Gmail sending'],
+  const providers = [['github','GitHub'],['gmail_read','Gmail reading'],['gmail_send','Gmail sending'],['gmail_modify','Gmail labels · optional read and modify permission'],
     ['calendar','Google Calendar (read only)'],['drive','Google Drive (metadata only)'],
     ['devto','DEV'],['hashnode','Hashnode'],['groq','Your Groq key']] as const;
   const busy = action.busy || Boolean(waiting);
@@ -153,7 +153,7 @@ function PersonalConnections({tick}: {tick: number}) {
     {providers.map(([id,label]) => {
       const connection = list.data.find(c => c.provider===id);
       const grant = ready.data[id];
-      const oauth = ['github','gmail_read','gmail_send','calendar','drive'].includes(id);
+      const oauth = ['github','gmail_read','gmail_send','gmail_modify','calendar','drive'].includes(id);
       const connected = connection?.status === 'connected';
       const status = connected ? 'connected' : !oauth ? 'not connected' : !grant ? 'checking' : grant.reason ? 'setup required' : 'ready to connect';
       return <article key={id} className="panel">

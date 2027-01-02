@@ -651,13 +651,14 @@ def execute_approved(approval_id: str, db: sqlite3.Connection) -> dict:
     personal_token = None
     personal_provider = None
     if row['user_id'] is not None and row['execution_mode'] == 'live':
-        personal_provider = {'send_email': 'gmail_send', 'github_create_issue': 'github', 'github_comment': 'github', 'publish_devto': 'devto', 'publish_hashnode': 'hashnode'}.get(row['action_type'])
+        personal_provider = {'gmail_label':'gmail_modify', 'github_edit_issue':'github', 'send_email': 'gmail_send', 'github_create_issue': 'github', 'github_comment': 'github', 'publish_devto': 'devto', 'publish_hashnode': 'hashnode'}.get(row['action_type'])
         if not personal_provider:
             raise SecurityPolicyViolationError('This personal publishing adapter is not available.')
         if row['action_type'] == 'publish_hashnode' and not json.loads(row['payload_json']).get('publication_id'):
             raise SecurityPolicyViolationError('Edit the proposal to include a Hashnode publication_id, then review it again.')
         from orchestrator_core.core.personal_providers import access_token
-        scopes = ['https://www.googleapis.com/auth/gmail.send'] if personal_provider == 'gmail_send' else []
+        from orchestrator_core.core.oauth import SCOPES
+        scopes = SCOPES[personal_provider] if personal_provider.startswith('gmail_') else []
         personal_token = access_token(db, row['user_id'], personal_provider, scopes)
     attempt_id = str(uuid.uuid4())
     started_at = datetime.now(timezone.utc).isoformat()
@@ -797,6 +798,8 @@ def _dispatch_personal(action_type, payload, approval_id, mode, token):
         return {'outcome': 'simulated', 'receipt': {'mode': 'simulation', 'external_effect': False}}
     if mode != 'live' or not token:
         return {'outcome': 'failed', 'error_class': 'PersonalConnectionRequired'}
+    if action_type in ('gmail_label','github_edit_issue'):
+        return _reviewed_change(action_type, payload, token)
     if action_type != 'send_email':
         return _publish_personal(action_type, payload, token)
     import base64
@@ -869,3 +872,41 @@ def _publish_personal(action_type, payload, token):
         return {'outcome': 'outcome_unknown', 'error_class': 'UnconfirmedProviderResponse'}
     except (requests.RequestException, ValueError, TypeError, AttributeError):
         return {'outcome': 'outcome_unknown', 'error_class': 'UnconfirmedProviderResponse'}
+
+
+
+def _reviewed_change(action, payload, token):
+    """Bind changes to the reviewed mailbox snapshot or issue revision."""
+    import requests
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    from orchestrator_core.core.oauth import json_response
+    from orchestrator_core.core.review_sources import mail_snapshot, issue_snapshot
+    options = dict(headers={'Authorization':'Bearer '+token}, timeout=15, allow_redirects=False)
+    try:
+        if action == 'gmail_label':
+            current = mail_snapshot(token, payload['thread'])
+            if any(current[key] != payload[key] for key in ('account','messages')):
+                return {'outcome':'failed','error_class':'MailboxChanged'}
+        else:
+            current = issue_snapshot(token, payload['repo'], payload['issue_number'])
+            if current['updated_at'] != payload['updated_at']:
+                return {'outcome':'failed','error_class':'IssueChanged'}
+    except (ConnectionUnavailable, requests.RequestException, KeyError, ValueError):
+        return {'outcome':'failed','error_class':'SourceUnavailable'}
+    try:
+        if action == 'gmail_label':
+            field = 'addLabelIds' if payload['operation']=='apply' else 'removeLabelIds'
+            response = requests.post('https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify',
+                                     json={'ids':payload['messages'],field:[payload['label']]}, **options)
+            if response.status_code == 204:
+                return {'outcome':'submitted','receipt':{'provider':'gmail','id':payload['thread']}}
+        else:
+            url = f"https://api.github.com/repos/{payload['repo']}/issues/{payload['issue_number']}"
+            response = requests.patch(url, json={'title':payload['title'],'body':payload['body']}, **options)
+            if response.status_code == 200 and json_response(response).get('number') == payload['issue_number']:
+                return {'outcome':'submitted','receipt':{'provider':'github','id':str(payload['issue_number'])}}
+        if response.status_code in (400,401,403,404,409,422,429):
+            return {'outcome':'failed','error_class':'ProviderRejected'}
+    except (ConnectionUnavailable, requests.RequestException, ValueError):
+        pass
+    return {'outcome':'outcome_unknown','error_class':'UnconfirmedProviderResponse'}
