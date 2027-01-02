@@ -34,3 +34,33 @@ def issue_snapshot(token,repo,number):
     if 'pull_request' in row or row.get('number') != number or not row.get('updated_at'):
         raise ConnectionUnavailable('Select an existing GitHub issue')
     return dict(title=row['title'],body=row.get('body') or '',updated_at=row['updated_at'],repo=repo,issue_number=number)
+
+
+
+def job_log(token, repo, job):
+    """Accept only GitHub's signed log storage redirect. Never pass the API token on."""
+    from urllib.parse import urlsplit
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*',repo) or job < 1:
+        raise ConnectionUnavailable('Enter owner/repository and a positive workflow job ID')
+    try:
+        url = f'https://api.github.com/repos/{repo}/actions/jobs/{job}/logs'
+        with requests.get(url, headers={'Authorization':'Bearer '+token}, stream=True,
+                          timeout=12, allow_redirects=False) as first:
+            link = first.headers.get('Location','')
+            target = urlsplit(link)
+            if (first.status_code != 302 or target.scheme != 'https' or
+                    not re.fullmatch(r'[a-z0-9-]+\.(?:blob\.core\.windows\.net|actions\.githubusercontent\.com)',target.netloc)):
+                raise ConnectionUnavailable('GitHub log unavailable. Check job ID, retention and permissions.')
+        with requests.get(link, stream=True, timeout=12, allow_redirects=False) as response:
+            if response.status_code != 200:
+                raise ConnectionUnavailable('Log unavailable or expired')
+            buf = bytearray()
+            for chunk in response.iter_content(8192):
+                buf.extend(chunk)
+                if len(buf) > 131072:
+                    break
+            text = buf[:131072].decode('utf-8', errors='replace')
+            text = re.sub(r'(?im)^.*(?:password|secret|authorization:|token[ =:]|api[_-]?key|gh[pousr]_|github_pat_).*$', '[sensitive line hidden]', text)
+            return {'text':text,'truncated':len(buf)>131072}
+    except (requests.RequestException,ValueError):
+        raise ConnectionUnavailable('Failed to retrieve job log') from None

@@ -1354,6 +1354,25 @@
         "title": "KillSwitchRequest",
         "type": "object"
       },
+      "LogLookup": {
+        "properties": {
+          "job": {
+            "exclusiveMinimum": 0.0,
+            "title": "Job",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "job"
+        ],
+        "title": "LogLookup",
+        "type": "object"
+      },
       "MailQuery": {
         "properties": {
           "page": {
@@ -3173,6 +3192,50 @@
           }
         ],
         "summary": "Lookup Issue",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/account/github/log": {
+      "post": {
+        "operationId": "inspect_log_account_github_log_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogLookup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Inspect Log",
         "tags": [
           "Account"
         ]

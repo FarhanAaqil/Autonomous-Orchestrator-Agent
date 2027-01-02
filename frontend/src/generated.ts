@@ -262,6 +262,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/account/github/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect Log */
+        post: operations["inspect_log_account_github_log_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/account/github/propose": {
         parameters: {
             query?: never;
@@ -2087,6 +2104,13 @@ export interface components {
             /** On */
             on: boolean;
         };
+        /** LogLookup */
+        LogLookup: {
+            /** Job */
+            job: number;
+            /** Repo */
+            repo: string;
+        };
         /** MailQuery */
         MailQuery: {
             /** Page */
@@ -3005,6 +3029,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["IssueLookup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspect_log_account_github_log_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogLookup"];
             };
         };
         responses: {

@@ -380,3 +380,21 @@ def propose_issue(body: ReviewedIssue,db=Depends(get_db_connection),owner=Depend
         raise HTTPException(409,'The issue changed. Reload before editing.')
     with execution_scope('github_agent',owner=owner):
         return {'approval_id':request_approval('github_edit_issue',body.model_dump(),db)}
+
+
+
+class LogLookup(BaseModel):
+    repo: str
+    job: int = Field(gt=0)
+
+
+@router.post('/github/log')
+def inspect_log(body: LogLookup,db=Depends(get_db_connection),owner=Depends(personal_owner)):
+    from orchestrator_core.core.review_sources import job_log
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    from orchestrator_core.core.personal_providers import access_token
+    from fastapi.responses import JSONResponse
+    try:
+        return JSONResponse(job_log(access_token(db,owner,'github'),body.repo,body.job),headers={'Cache-Control':'no-store'})
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400,str(exc)) from None
