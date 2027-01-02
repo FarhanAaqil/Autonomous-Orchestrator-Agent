@@ -6211,6 +6211,50 @@
         ]
       }
     },
+    "/schedules/preview": {
+      "post": {
+        "operationId": "preview_schedule_schedules_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Schedule",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
     "/schedules/{schedule_id}": {
       "delete": {
         "description": "Delete a schedule.",
