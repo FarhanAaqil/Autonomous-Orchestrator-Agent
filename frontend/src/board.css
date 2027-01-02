@@ -6,3 +6,18 @@
 .desk [aria-pressed=true] {background:#823e29;color:#f8e6c9}
 .desk textarea {width:100%;line-height:1.6}
 .desk input[type=checkbox] {width:auto}
+
+.sidebar {overflow-y:auto}
+.picker {width:min(92vw,30rem);max-height:75vh;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:1.1rem;color:var(--ink);box-shadow:0 18px 64px #52361b38}
+.picker::backdrop {background:#50311855}
+.picker form {display:grid;gap:.4rem}
+.picker button {justify-content:flex-start}
+.picker button:hover {background:var(--selected)}
+.desk fieldset {min-width:0;padding:1rem;border:1px solid var(--line);border-radius:1rem}
+@media(min-width:761px){
+.compact .sidebar {width:82px;padding-inline:12px}
+.compact .sidebar :is(.brand,.workspace-name,.nav-label,.connection,.avatar,.account div,nav button span) {display:none}
+.compact .sidebar nav button,.compact .sidebar .account {justify-content:center}
+}
+@media(max-width:760px){.topbar .fold {display:none}.topbar {flex-wrap:wrap;height:auto;gap:.4rem}.sidebar {overflow:visible}}
+@media(prefers-reduced-motion:reduce){.app-shell *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

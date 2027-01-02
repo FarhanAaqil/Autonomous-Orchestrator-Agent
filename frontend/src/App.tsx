@@ -20,6 +20,20 @@ export default function App() {
   const [session, updateSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true); const [error, setError] = useState('');
   const [tab, setTab] = useState('Overview'); const [status, setStatus] = useState('Connecting'); const [tick, setTick] = useState(0);
+  const [compact,collapse]=useState(false);
+  const [term,search]=useState('');
+  const picker=useRef<HTMLDialogElement>(null);
+  const matches=navigation.filter(([name])=>name.toLowerCase().includes(term.trim().toLowerCase()));
+  function find(){search('');picker.current?.showModal();picker.current?.querySelector('input')?.focus();}
+  useEffect(()=>{
+    const shortcut=(e:KeyboardEvent)=>{
+      if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='k' && !e.isComposing && picker.current){
+        e.preventDefault();find();
+      }
+    };
+    document.addEventListener('keydown',shortcut);
+    return ()=>document.removeEventListener('keydown',shortcut);
+  },[]);
   const main = useRef<HTMLElement>(null);
   function signedIn(value: Session) {setSession(value); updateSession(value); setError('');}
   useEffect(() => {
@@ -48,20 +62,28 @@ export default function App() {
     <section className="login-story"><div className="brand"><img className="brand-mark" src={logoMark} alt=""/> toji<span className="small">WORKSPACE</span></div>
       <p className="eyebrow">A little structure. More possibility.</p><h1>Make room<br/>for your<br/><em>next idea.</em></h1>
       <p>Your agents, their work, and the decisions that stay yours. All in one considered space.</p>
-      <div className="sculpture" aria-hidden="true"><i/><i/><i/><span>YOU ? IDEAS ? ACTION</span></div>
+      <div className="sculpture" aria-hidden="true"><i/><i/><i/><span>YOU · IDEAS · ACTION</span></div>
       <p className="small">Thoughtful automation. Human direction.</p>
     </section>
     <div><AccountEntry signedIn={signedIn} initialError={error}/><ProductInfo/></div>
   </div>;
   const props = {user: session.user, tick, navigate};
   const content = tab === 'Overview' ? <Overview {...props}/> : tab === 'Chat' ? <Chat {...props}/> : tab === 'Projects' ? <Projects {...props}/> : tab === 'Inbox' ? <Inbox {...props}/> : tab === 'Jobs' ? <Jobs {...props}/> : tab === 'Approvals' ? <Approvals {...props}/> : tab === 'Schedules' ? <Schedules {...props}/> : tab === 'Memory' ? <Memories {...props}/> : tab === 'Pipelines' ? <Pipelines {...props}/> : tab === 'Evaluation' ? <Evaluation {...props}/> : <Settings {...props}/>;
-  return <MotionConfig reducedMotion="user"><a href="#workspace" className="skip">Skip to workspace</a><div className="app-shell">
+  return <MotionConfig reducedMotion="user"><a href="#workspace" className="skip">Skip to workspace</a><div className={compact?'app-shell compact':'app-shell'}>
     <aside className="sidebar"><div className="brand"><img className="brand-mark" src={logoMark} alt=""/> toji<span className="small">WORKSPACE</span></div>
       <div className="workspace-name"><span className="workspace-icon">P</span><div>Personal workspace<small>Private to your account</small></div></div>
-      <p className="nav-label">YOUR WORKSPACE</p><nav aria-label="Main navigation">{navigation.map(([name, Icon]) => <button key={name} onClick={() => navigate(name)} aria-current={tab === name ? 'page' : undefined}><Icon size={18}/>{name}</button>)}</nav>
+      <p className="nav-label">YOUR WORKSPACE</p><nav aria-label="Main navigation">{navigation.map(([name, Icon]) => <button key={name} aria-label={name} title={name} onClick={() => navigate(name)} aria-current={tab === name ? 'page' : undefined}><Icon size={18}/><span>{name}</span></button>)}</nav>
       <div className="sidebar-bottom"><div className="connection"><span className={status === 'Live' ? 'live-dot' : 'wait-dot'}/>{status} updates</div><div className="account"><span className="avatar">{session.user.username.slice(0, 1).toUpperCase()}</span><div>{session.user.username}<small>{session.user.role}</small></div><button title="Sign out" aria-label="Sign out" onClick={logout}><LogOut size={17}/></button></div></div>
-    </aside><div className="workspace-body"><header className="topbar"><span>Workspace <span className="muted">/ {tab}</span></span><span className="small">YOUR IDEAS. YOUR DIRECTION.</span></header>
+    </aside><div className="workspace-body"><header className="topbar"><span>Workspace <span className="muted">/ {tab}</span></span><div className="desk-tools"><button className="fold" aria-expanded={!compact} onClick={()=>collapse(!compact)}>{compact?'Expand':'Collapse'} navigation</button>
+      <button onClick={find} aria-keyshortcuts="Control+k">Jump to · Ctrl K</button></div>
+      <dialog className="picker" ref={picker} aria-label="Jump to a workspace">
+        <form onSubmit={e=>{e.preventDefault();if(matches[0]){picker.current?.close();navigate(matches[0][0]);}}}>
+          <input aria-label="Find a workspace" placeholder="Search pages…" value={term} onChange={e=>search(e.target.value)}/>
+          {matches.map(([name,Icon])=><button type="button" key={name} onClick={()=>{picker.current?.close();navigate(name);}}><Icon size={16}/>{name}</button>)}
+          {!matches.length && <p>No matching pages</p>}<button type="button" onClick={()=>picker.current?.close()}>Close</button>
+        </form>
+      </dialog></header>
       <main id="workspace" ref={main}><Banner error={error}/><motion.div key={tab} initial={reduceMotion ? false : {opacity: 0, y: 6}} animate={{opacity: 1, y: 0}} transition={{duration: .18}}>{content}</motion.div></main>
-      <footer>Toji ? A considered space for autonomous work.<span>Human approval stays at the center.</span></footer>
+      <footer>Toji · Personal workspace<span>Human approval stays at the center.</span></footer>
     </div></div></MotionConfig>;
 }
