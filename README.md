@@ -39,6 +39,21 @@ Choose a private password of at least 14 characters. The terminal hides your typ
 
 For model-backed tasks, configure `GROQ_API_KEY` privately in the local `.env` file and run `docker compose up -d` to apply it. Keep secrets out of Git. Back up existing data before upgrading or migrating an installation.
 
+## What can I do from the desktop?
+
+Press **Ctrl+K** to jump to a page. On Windows, use the tray menu to show or hide Toji and check the backend. Launch at sign-in is optional. Enabling Ctrl+Shift+Space in the tray lasts until you quit.
+
+| Goal | Where to start |
+|---|---|
+| Continue a conversation | **Chat** supports Markdown tables, response downloads, branches, temporary sessions and selected PDF text. Check the excerpt before sending it to a model. |
+| Inspect a change | Ask GitHub to review a specific `owner/repository` and PR number. Check citations against the original diff. Only returned patches and workflow metadata are visible. |
+| Reply to mail | Search **Inbox**, open a thread, check the last sender and edit your reply. Queue it, then review the action in **Approvals**. Sending requires a separate grant. |
+| Plan work | **Projects** stores up to 250 cards per account. Filter by project, move tasks across the board, or switch to due dates. Save a card before leaving the editor. |
+| Review the day | **Overview** opens saved cards and requests upcoming primary-calendar events or recent Drive links on demand. Drive access is metadata only. |
+| Set a routine | In **Schedules**, choose **Design a routine**, review the instructions and time zone, preview timing and save paused. Enable it only when ready. |
+
+**Limits in this build** — The inbox displays the latest 30 messages per thread, bounded text previews and attachment names. Navigating away discards unqueued replies. Mail labels and attachments stay in Gmail. Project cards and chat context are separate. Copying saved text opens an editable prompt. Routine templates run one scheduled agent. The preview checks timing only. Verify access and usage limits before enabling a schedule. Desktop links are restricted to approved destinations.
+
 ## Try a first task
 
 Open **Chat → New conversation**, enter “Plan three 30-minute study sessions for this week,” and select **Send**. Return to Chat to reopen the saved conversation.
