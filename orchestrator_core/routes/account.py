@@ -167,7 +167,7 @@ def export_account(db=Depends(get_db_connection), owner=Depends(personal_owner))
     with transaction(db):
         profile = db.execute('SELECT id,username,email,role,created_at,email_verified_at,plan,paid_until,execution_mode FROM users WHERE id=?', (owner,)).fetchone()
         data = {'exported_at': now().isoformat(), 'profile': dict(profile), 'connections': list_connections(db, owner), 'records': {}}
-        for table in OWNED_TABLES:
+        for table in OWNED_TABLES + ('workspace_cards',):
             rows = db.execute(f'SELECT * FROM {table} WHERE user_id=? LIMIT 50001', (owner,)).fetchall()
             if len(rows) > 50000:
                 raise HTTPException(413, 'This account requires an administrator-assisted export; no partial export was produced')
@@ -261,3 +261,62 @@ def account_agenda(provider: str, days: int = 1, db=Depends(get_db_connection), 
         return JSONResponse(agenda(db, owner, provider, days), headers={'Cache-Control': 'no-store'})
     except ConnectionUnavailable as exc:
         raise HTTPException(400, str(exc)) from None
+
+
+
+from datetime import date
+from typing import Literal
+from uuid import uuid4
+from pydantic import Field, ConfigDict
+from orchestrator_core.storage.transactions import transaction
+from orchestrator_core.core.identity import now
+
+
+class Card(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    project: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(default='', max_length=30000)
+    kind: Literal['Task','Note','Draft','Application','Reminder','Repository','Output','Instructions']
+    stage: Literal['To do','Doing','Done'] = 'To do'
+    due: date | None = None
+    favorite: bool = False
+    revision: int = Field(default=0, ge=0)
+
+
+@router.get('/cards')
+def list_cards(db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    from fastapi.responses import JSONResponse
+    rows = db.execute('SELECT id,project,title,body,kind,stage,due,favorite,revision,modified FROM workspace_cards WHERE user_id=? ORDER BY favorite DESC,modified DESC', (owner,))
+    return JSONResponse([dict(row) for row in rows.fetchall()], headers={'Cache-Control':'no-store'})
+
+
+@router.post('/cards')
+def create_card(body: Card, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    with transaction(db):
+        if db.execute('SELECT COUNT(*) FROM workspace_cards WHERE user_id=?', (owner,)).fetchone()[0] >= 250:
+            raise HTTPException(409, 'Remove an old card before saving another (250 maximum).')
+        key = uuid4().hex
+        db.execute('INSERT INTO workspace_cards VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                   (key,owner,body.project,body.kind,body.title,body.body,body.stage,
+                    body.due.isoformat() if body.due else None,int(body.favorite),1,now().isoformat()))
+        return {'id':key}
+
+
+@router.put('/cards/{key}')
+def edit_card(key: str, body: Card, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    with transaction(db):
+        result = db.execute('UPDATE workspace_cards SET project=?,kind=?,title=?,body=?,stage=?,due=?,favorite=?,modified=?,revision=revision+1 WHERE id=? AND user_id=? AND revision=?',
+                            (body.project,body.kind,body.title,body.body,body.stage,body.due.isoformat() if body.due else None,
+                             int(body.favorite),now().isoformat(),key,owner,body.revision))
+        if result.rowcount != 1:
+            raise HTTPException(409, 'Card changed or unavailable. Refresh and retry.')
+    return {'id':key}
+
+
+@router.delete('/cards/{key}')
+def delete_card(key: str, revision: int, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    with transaction(db):
+        if db.execute('DELETE FROM workspace_cards WHERE id=? AND user_id=? AND revision=?', (key,owner,revision)).rowcount != 1:
+            raise HTTPException(409, 'Card changed or unavailable. Refresh and retry.')
+    return {'deleted':True}

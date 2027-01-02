@@ -116,3 +116,15 @@ def migrate_extensions(conn):
             conn.execute("ALTER TABLE memory_items ADD COLUMN project TEXT NOT NULL DEFAULT ''")
             conn.execute("ALTER TABLE memory_items ADD COLUMN expires_at TEXT")
             conn.execute('INSERT INTO application_migrations VALUES (20)')
+
+        if not conn.execute('SELECT 1 FROM application_migrations WHERE version=21').fetchone():
+            conn.execute('''CREATE TABLE workspace_cards (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                project TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+                stage TEXT NOT NULL, due TEXT, favorite INTEGER NOT NULL, revision INTEGER NOT NULL,
+                modified TEXT NOT NULL)''')
+            conn.execute('CREATE INDEX cards_by_owner ON workspace_cards(user_id,modified)')
+            if getattr(conn, 'dialect', None) == 'postgresql':
+                conn.execute('ALTER TABLE workspace_cards ENABLE ROW LEVEL SECURITY')
+                conn.execute("CREATE POLICY account_owner ON workspace_cards USING (user_id=NULLIF(current_setting('app.user_id',true),'')) WITH CHECK (user_id=NULLIF(current_setting('app.user_id',true),''))")
+            conn.execute('INSERT INTO application_migrations VALUES (21)')
