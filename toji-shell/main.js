@@ -1,6 +1,6 @@
 'use strict';
 const {handoff} = require('./handoff');
-const { ipcMain, app, BrowserWindow, dialog, shell, session } = require('electron');
+const { Tray, Menu, globalShortcut, ipcMain, app, BrowserWindow, dialog, shell, session } = require('electron');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { accountExport, apiOrigin, healthy, internal, external } = require('./endpoint');
@@ -37,6 +37,42 @@ else {
     }
     window = new BrowserWindow({show:!app.commandLine.hasSwitch('smoke-test'),width:1360,height:920,minWidth:390,minHeight:620,title:'Toji',backgroundColor:'#e4dac8',icon:path.join(__dirname,'assets/toji-tray.ico'),webPreferences:{preload:path.join(__dirname,'preload.js'),session:workspace,devTools:!app.isPackaged,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false}});
     window.removeMenu();
+    if (!app.commandLine.hasSwitch('smoke-test')) {
+      const tray = new Tray(path.join(__dirname,'assets/toji-tray.ico'));
+      const show = () => {
+        if (window.isDestroyed()) return;
+        if (window.isMinimized()) window.restore();
+        window.show();
+        window.focus();
+      };
+      const shortcut = 'CommandOrControl+Shift+Space';
+      tray.setToolTip('Toji · Personal workspace');
+      tray.on('click', show);
+      tray.setContextMenu(Menu.buildFromTemplate([
+        {label:'Open Toji', click:show},
+        {label:'Hide window', click:()=>window.hide()},
+        {type:'separator'},
+        {label:'Launch when I sign in', type:'checkbox', checked:app.getLoginItemSettings().openAtLogin,
+          click:item=>app.setLoginItemSettings({openAtLogin:item.checked})},
+        {label:'Ctrl+Shift+Space to show Toji this session', type:'checkbox', click:item=>{
+          if (!item.checked) globalShortcut.unregister(shortcut);
+          else if (!globalShortcut.register(shortcut,show)) {
+            item.checked=false;
+            dialog.showErrorBox('Shortcut unavailable','Another application may already use this shortcut.');
+          }
+        }},
+        {label:'Check workspace connection', click:async()=>{
+          let message='Backend unavailable';
+          try {
+            const response=await fetch(origin+'/health',{signal:AbortSignal.timeout(3000),redirect:'error'});
+            if (response.ok && healthy(await response.json())) message='Backend connected';
+          } catch { /* Keep the diagnostic local. */ }
+          await dialog.showMessageBox({title:'Toji',message,detail:'Desktop '+app.getVersion()+' · '+origin});
+        }},
+        {label:'Quit Toji',click:()=>app.quit()}
+      ]));
+      app.once('will-quit',()=>{globalShortcut.unregister(shortcut);tray.destroy();});
+    }
     let pending;
     function trusted(event) {
       return !window.isDestroyed() && event.sender === window.webContents
@@ -88,6 +124,7 @@ else {
         filters:[{name:'Account data',extensions:['json']}]});
     });
     await window.loadURL(origin);
+    if (app.commandLine.hasSwitch('smoke-test')) app.quit();
   }).catch(() => {dialog.showErrorBox('Workspace unavailable','Unable to open the configured workspace. Check the backend and restart Toji.'); app.quit();});
   app.on('window-all-closed', () => app.quit());
 }
