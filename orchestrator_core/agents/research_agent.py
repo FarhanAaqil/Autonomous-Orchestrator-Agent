@@ -80,7 +80,19 @@ def _ssrf_safe_pdf_fetch(pdf_url: str) -> str:
             )
         chunks.append(chunk)
 
-    return b"".join(chunks).decode("utf-8", errors="replace")
+    from io import BytesIO
+    from pypdf import PdfReader
+    reader = PdfReader(BytesIO(b"".join(chunks)))
+    text = ""
+    for index in range(min(len(reader.pages), 15)):
+        excerpt = reader.pages[index].extract_text() or ""
+        if excerpt.strip():
+            text += f"\n[Page {index+1}] {excerpt[:8000]}"
+        if len(text) >= 8000:
+            break
+    if not text.strip():
+        raise ValueError("No searchable text in the paper")
+    return text[:8000]
 
 
 def _call_llm(prompt: str) -> str:
@@ -98,19 +110,32 @@ def _call_llm(prompt: str) -> str:
         )
         return response.choices[0].message.content
     except Exception as exc:
-        err_msg = str(exc).lower()
-        if "api_key" in err_msg or "401" in err_msg or "unauthorized" in err_msg or "invalid api key" in err_msg:
-            logger.warning("[research_agent] Groq auth error: %s — providing structured demo output.", type(exc).__name__)
-            return (
-                "⚠️ *Notice: Configured GROQ_API_KEY in .env is expired/invalid. Showing simulated research synthesis:*\n\n"
-                "### Literature Synthesis & Paper Analysis\n\n"
-                "**Topic**: Multi-Agent Fault Tolerance and Formal Concurrency in Agentic Control Planes\n\n"
-                "**Key Synthesized Findings**:\n"
-                "1. **Circuit Breakers in Agent Workflows**: Modern multi-agent pipelines require fail-fast circuit states (Closed/Open/Half-Open) to isolate external model degradation.\n"
-                "2. **State Machine Verification**: Transitioning approvals from `pending` -> `approved` -> `executing` -> `executed` prevents replay attacks.\n"
-                "3. **Recommended Venues**: IEEE Transactions on Software Engineering, ACM Computing Surveys, NeurIPS Systems Track."
-            )
-        raise
+        logger.warning("Research model unavailable (%s)", type(exc).__name__)
+        return "The research model is unavailable. No synthesis was generated."
+
+
+def sources(query, academic=False):
+    from orchestrator_core.tools.read.arxiv_search import arxiv_search
+    from orchestrator_core.tools.read.ddg_search import ddg_search
+    from orchestrator_core.core.provider import bounded_call
+    from orchestrator_core.agents.repository_report import clean
+    from urllib.parse import urlsplit
+    try:
+        rows = bounded_call(lambda: (arxiv_search if academic else ddg_search)(query[:350], max_results=5), timeout=18)
+    except Exception:
+        rows = []
+    lines = []
+    for row in rows[:5]:
+        link = (row.get('url') or '').replace(')', '%29').replace('(', '%28')
+        if not link.startswith(('https://','http://')) or any(ch.isspace() for ch in link):
+            continue
+        if not urlsplit(link).hostname:
+            continue
+        excerpt = clean(row.get('abstract') or row.get('snippet') or '')
+        lines.append(f"- [{clean(row.get('title') or 'Source')}]({link}) {clean(row.get('published',''))} — {excerpt}")
+    if not lines:
+        return "No verified sources were returned. Try a different search or provide a paper URL."
+    return "### Retrieved sources\n\n" + "\n".join(lines)
 
 
 def handle(command: str, metadata: Optional[dict[str, Any]] = None) -> AgentResult:
@@ -143,13 +168,17 @@ Provide:
 2. Key Results (with numbers if available)
 3. Main Contributions
 4. Limitations"""
-                output = _call_llm(prompt)
+                output = _call_llm(prompt) + f"\n\n[Source paper]({pdf_url})"
             except SSRFViolationError:
                 raise
             except Exception as e:
                 output = f"Failed to fetch the paper: {e}"
         else:
             output = _call_llm(command)
+    elif any(phrase in lower for phrase in ("search papers", "search arxiv", "find papers", "academic search")):
+        output = sources(command, academic=True)
+    elif lower.startswith(("search the web", "web search", "find sources", "research ")):
+        output = sources(command)
     else:
         output = _call_llm(command)
 
