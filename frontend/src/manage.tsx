@@ -1,3 +1,4 @@
+import { Routine } from './Routine';
 import { LocalApps } from './LocalApps';
 import { confirmAction } from './confirmAction';
 import { Pricing } from './Product';
@@ -12,6 +13,7 @@ export function Schedules({user, tick}: Props) {
   const list = useResource<Schedule[]>('/schedules', [], tick); const action = useAction(list.reload);
   const [editing, setEditing] = useState<Schedule | null>(null);
   return <><PageHead eyebrow="MAKE SPACE FOR A ROUTINE" title="A rhythm for your work."/><Banner error={list.error || action.error} notice={action.notice}/>
+    {user.role !== 'viewer' && <Routine reload={list.reload}/>}
     {user.role !== 'viewer' && <details className="panel" open={editing ? true : undefined}><summary>{editing ? 'Edit schedule' : 'Create a schedule'}</summary><Form key={editing?.id || 'new'} busy={action.busy} label={editing ? 'Save schedule' : 'Create paused schedule'} onSubmit={async f => {
       const body = {name: f.get('name'), agent: f.get('agent'), goal: f.get('goal'), cron_expr: f.get('cron'), timezone: f.get('timezone'), ...(editing ? {} : {is_active: false})};
       const result = await action.act('/schedules' + (editing ? '/' + editing.id : ''), editing ? 'PATCH' : 'POST', body); if (result) setEditing(null);
