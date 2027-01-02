@@ -1259,6 +1259,39 @@
         "title": "KillSwitchRequest",
         "type": "object"
       },
+      "MailQuery": {
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "query": {
+            "default": "in:inbox",
+            "title": "Query",
+            "type": "string"
+          },
+          "thread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread"
+          }
+        },
+        "title": "MailQuery",
+        "type": "object"
+      },
       "MemoryItemCreate": {
         "description": "Body for POST /memory.",
         "properties": {
@@ -1736,6 +1769,39 @@
           "evidence"
         ],
         "title": "ReconciliationRequest",
+        "type": "object"
+      },
+      "ReplyDraft": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "thread": {
+            "title": "Thread",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread",
+          "message_id",
+          "address",
+          "subject",
+          "text"
+        ],
+        "title": "ReplyDraft",
         "type": "object"
       },
       "ResetChallenge": {
@@ -2670,6 +2736,94 @@
           }
         ],
         "summary": "Export Account",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/account/mail/propose": {
+      "post": {
+        "operationId": "propose_reply_account_mail_propose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Reply",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/account/mail/read": {
+      "post": {
+        "operationId": "read_account_mail_account_mail_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Account Mail",
         "tags": [
           "Account"
         ]

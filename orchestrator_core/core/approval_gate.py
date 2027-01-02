@@ -806,10 +806,13 @@ def _dispatch_personal(action_type, payload, approval_id, mode, token):
     message['To'] = payload['to_email']
     message['Subject'] = payload['subject']
     message['Message-ID'] = '<' + approval_id + '@orchestrator.local>'
+    if payload.get('in_reply_to'):
+        message['In-Reply-To'] = payload['in_reply_to']
+        message['References'] = payload['in_reply_to']
     message.set_content(payload['body'])
     raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
     try:
-        response = requests.post('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', headers={'Authorization': 'Bearer ' + token}, json={'raw': raw}, timeout=20, allow_redirects=False)
+        response = requests.post('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', headers={'Authorization': 'Bearer ' + token}, json={'raw': raw, **({'threadId':payload['thread_id']} if payload.get('thread_id') else {})}, timeout=20, allow_redirects=False)
         if response.status_code in (400, 401, 403, 404, 429):
             return {'outcome': 'failed', 'error_class': 'ProviderRejected'}
         if response.status_code == 200:
