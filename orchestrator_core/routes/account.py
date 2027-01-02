@@ -248,3 +248,16 @@ def propose_reply(body: ReplyDraft, db=Depends(get_db_connection), owner=Depends
                'thread_id':body.thread, 'in_reply_to':body.message_id}
     with execution_scope('email_agent', owner=owner):
         return {'approval_id':request_approval('send_email', payload, db)}
+
+
+@router.get('/agenda/{provider}')
+def account_agenda(provider: str, days: int = 1, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    from fastapi.responses import JSONResponse
+    from orchestrator_core.core.agenda import agenda
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    if days not in (1, 7):
+        raise HTTPException(400, 'Choose a day or a week')
+    try:
+        return JSONResponse(agenda(db, owner, provider, days), headers={'Cache-Control': 'no-store'})
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400, str(exc)) from None
