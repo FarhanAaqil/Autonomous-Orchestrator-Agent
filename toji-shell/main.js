@@ -79,6 +79,11 @@ else {
         event.preventDefault();
         return;
       }
+      if (item.getFilename() === 'toji-response.md') {
+        item.setSaveDialogOptions({title:'Save response', defaultPath:'toji-response.md',
+          filters:[{name:'Markdown',extensions:['md']}]});
+        return;
+      }
       item.setSaveDialogOptions({title:'Save account export', defaultPath:'toji-account.json',
         filters:[{name:'Account data',extensions:['json']}]});
     });
