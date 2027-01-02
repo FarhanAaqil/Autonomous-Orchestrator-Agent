@@ -105,6 +105,8 @@ def check_provider(db, owner, provider):
     if provider not in SCOPES:
         validate_personal_token(provider, token)
         return {'account': 'Verified', 'items': []}
+    if provider == 'gmail_modify':
+        return {'account': 'Stored label permission. No mail was changed.', 'items': []}
     if provider == 'gmail_send':
         return {'account': 'Stored send permission only. Delivery has not been tested.', 'items': []}
     headers = {'Authorization': 'Bearer ' + token}

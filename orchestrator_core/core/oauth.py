@@ -16,6 +16,7 @@ SCOPES = {
     'calendar': ['https://www.googleapis.com/auth/calendar.readonly'],
     'drive': ['https://www.googleapis.com/auth/drive.metadata.readonly'],
     'gmail_read': ['https://www.googleapis.com/auth/gmail.readonly'],
+    'gmail_modify': ['https://www.googleapis.com/auth/gmail.modify'],
     'gmail_send': ['https://www.googleapis.com/auth/gmail.send'],
 }
 

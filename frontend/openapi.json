@@ -815,6 +815,25 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "IssueLookup": {
+        "properties": {
+          "issue_number": {
+            "exclusiveMinimum": 0.0,
+            "title": "Issue Number",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "issue_number"
+        ],
+        "title": "IssueLookup",
+        "type": "object"
+      },
       "JobAnswerRequest": {
         "description": "Body for answering an awaiting_input job.",
         "properties": {
@@ -1902,6 +1921,43 @@
         "title": "ResetChallenge",
         "type": "object"
       },
+      "ReviewedIssue": {
+        "properties": {
+          "body": {
+            "maxLength": 60000,
+            "title": "Body",
+            "type": "string"
+          },
+          "issue_number": {
+            "exclusiveMinimum": 0.0,
+            "title": "Issue Number",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "issue_number",
+          "title",
+          "body",
+          "updated_at"
+        ],
+        "title": "ReviewedIssue",
+        "type": "object"
+      },
       "RouteRequest": {
         "properties": {
           "command": {
@@ -2236,6 +2292,39 @@
           "updated_at"
         ],
         "title": "SystemFlagRecord",
+        "type": "object"
+      },
+      "ThreadLabel": {
+        "properties": {
+          "label": {
+            "enum": [
+              "STARRED",
+              "IMPORTANT",
+              "INBOX",
+              "UNREAD"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "apply",
+              "remove"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "thread": {
+            "title": "Thread",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread",
+          "label",
+          "operation"
+        ],
+        "title": "ThreadLabel",
         "type": "object"
       },
       "ValidationError": {
@@ -3040,6 +3129,138 @@
           }
         ],
         "summary": "Export Account",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/account/github/issue": {
+      "post": {
+        "operationId": "lookup_issue_account_github_issue_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueLookup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Lookup Issue",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/account/github/propose": {
+      "post": {
+        "operationId": "propose_issue_account_github_propose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewedIssue"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Issue",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/account/mail/label": {
+      "post": {
+        "operationId": "propose_label_account_mail_label_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Label",
         "tags": [
           "Account"
         ]
