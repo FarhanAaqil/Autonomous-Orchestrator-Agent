@@ -68,18 +68,8 @@ def arxiv_search(query: str, max_results: int = 5) -> list[dict[str, Any]]:
             })
         return results
     except Exception as exc:
-        logger.warning("[arxiv_search] Search error (%s) — providing structured fallback.", type(exc).__name__)
-        return [
-            {
-                "title": f"Simulated arXiv result for '{query}'",
-                "authors": ["Farhan Aaqil et al."],
-                "abstract": f"Recent empirical findings and formal methods regarding {query}.",
-                "url": "https://arxiv.org/abs/2301.00000",
-                "arxiv_id": "2301.00000",
-                "published": "2025-01-01",
-                "categories": ["cs.AI", "cs.SE"],
-            }
-        ]
+        logger.warning("arXiv unavailable (%s)", type(exc).__name__)
+        return []
 
 
 def fetch_arxiv_text(pdf_url: str, max_pages: int = 10) -> str:

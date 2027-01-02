@@ -70,7 +70,7 @@ _BASE_AGENTS_METADATA: list[dict] = [
         "description": "Professional networking, recruiter discovery, and branding assistant.",
         "icon": "linkedin",
         "free_capabilities": ["Search recruiters via web", "300-char connection notes", "Cold DMs", "Profile headline review"],
-        "gated_capabilities": ["Publish posts to LinkedIn (requires approval gate)"],
+        "gated_capabilities": [],
     },
     {
         "id": "career_agent",

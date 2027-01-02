@@ -21,6 +21,12 @@ test('only accept account exports created by the workspace', () => {
   const {accountExport} = require('./endpoint');
   const item = {getURL:()=> 'blob:' + origin + '/id',getMimeType:()=> 'application/json',getFilename:()=> 'toji-account.json'};
   assert.equal(accountExport(item, origin), true);
+  const report = {...item,getMimeType:()=> 'text/markdown',getFilename:()=> 'toji-response.md'};
+  assert.equal(accountExport(report,origin),true);
+  assert.equal(accountExport(report,origin+'1'),false);
+  assert.equal(accountExport({...report,getFilename:()=> 'toji-response.exe'},origin),false);
+  assert.equal(external('https://github.com/FarhanAaqil/Autonomous-Orchestrator-Agent/pull/35'),true);
+  assert.equal(external('https://github.com/login/oauth/authorize'),false);
   assert.equal(accountExport(item, origin+'1'), false);
   assert.equal(accountExport({...item,getFilename:()=> 'other.exe'}, origin), false);
 });

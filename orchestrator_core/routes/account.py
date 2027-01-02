@@ -203,3 +203,61 @@ def verify_connection(provider: str, db=Depends(get_db_connection), owner=Depend
         return check_provider(db, owner, provider)
     except ConnectionUnavailable as exc:
         raise HTTPException(400, str(exc)) from None
+
+
+class MailQuery(BaseModel):
+    query: str = 'in:inbox'
+    thread: str | None = None
+    page: str | None = None
+
+
+@router.post('/mail/read')
+def read_account_mail(body: MailQuery, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    from orchestrator_core.core.mailbox import mailbox
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    from fastapi.responses import JSONResponse
+    try:
+        result = mailbox(db, owner, body.query, body.thread, body.page)
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400, str(exc)) from None
+    return JSONResponse(result, headers={'Cache-Control':'no-store'})
+
+
+class ReplyDraft(BaseModel):
+    thread: str
+    message_id: str
+    address: str
+    subject: str
+    text: str
+
+
+@router.post('/mail/propose')
+def propose_reply(body: ReplyDraft, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    from orchestrator_core.core.mailbox import mailbox
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    from orchestrator_core.core.approval_gate import request_approval
+    from orchestrator_core.core.policy import execution_scope, require_execution
+    require_execution(db, 'email_agent', 'send_email')
+    try:
+        latest = mailbox(db, owner, thread=body.thread)['messages'][-1]
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400, str(exc)) from None
+    if not body.message_id or body.message_id != latest['message_id'] or latest['address'] != body.address:
+        raise HTTPException(409, 'The thread changed. Reopen it and verify the recipient.')
+    payload = {'to_email':body.address, 'subject':body.subject, 'body':body.text,
+               'thread_id':body.thread, 'in_reply_to':body.message_id}
+    with execution_scope('email_agent', owner=owner):
+        return {'approval_id':request_approval('send_email', payload, db)}
+
+
+@router.get('/agenda/{provider}')
+def account_agenda(provider: str, days: int = 1, db=Depends(get_db_connection), owner=Depends(personal_owner)):
+    from fastapi.responses import JSONResponse
+    from orchestrator_core.core.agenda import agenda
+    from orchestrator_core.core.connections import ConnectionUnavailable
+    if days not in (1, 7):
+        raise HTTPException(400, 'Choose a day or a week')
+    try:
+        return JSONResponse(agenda(db, owner, provider, days), headers={'Cache-Control': 'no-store'})
+    except ConnectionUnavailable as exc:
+        raise HTTPException(400, str(exc)) from None

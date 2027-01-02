@@ -54,6 +54,12 @@ export const Reply = memo(function Reply({text, retry}: {text: string; retry?: (
       },
     }}>{text}</Markdown>
     <CopyText label="Copy response" read={() => text}/>
+    <button className="copy-text" type="button" onClick={()=>{
+      const url=URL.createObjectURL(new Blob([text],{type:'text/markdown'}));
+      const anchor=document.createElement('a');
+      anchor.href=url; anchor.download='toji-response.md'; anchor.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }}>Save Markdown</button>
     {retry && <button type="button" className="copy-text" onClick={retry}>Edit and retry</button>}
   </div>;
 });

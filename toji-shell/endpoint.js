@@ -7,11 +7,19 @@ function apiOrigin(value = 'http://127.0.0.1:8080') {
 }
 function healthy(body) {return body?.service === 'toji-orchestrator' && body.status === 'ok' && typeof body.version === 'string' && /^\d+\.\d+\.\d+/.test(body.version);}
 function internal(target, origin) {try {return new URL(target).origin === origin;} catch {return false;}}
-function external(target) {try {const u = new URL(target);const root = '/FarhanAaqil/orchestrator_agent';return u.protocol === 'https:' && !u.username && !u.password && u.hostname === 'github.com' && (u.pathname === root || u.pathname.startsWith(root + '/'));} catch {return false;}}
+function external(target) {try {const u = new URL(target);const root = '/FarhanAaqil/orchestrator_agent';return u.protocol === 'https:' && !u.username && !u.password && !u.port && (
+  (u.hostname === 'github.com' && (u.pathname === root || u.pathname.startsWith(root + '/') ||
+    /^\/[\w-]+\/[\w.-]+(?:\/(?:pull|issues|actions|commit|blob|tree)(?:\/|$)|$)/.test(u.pathname))) ||
+  (u.hostname === 'arxiv.org' && /^\/(abs|pdf)\//.test(u.pathname)) ||
+  (u.hostname === 'calendar.google.com' && u.pathname.startsWith('/calendar/')) ||
+  (u.hostname === 'drive.google.com' && /^\/(file|drive)\//.test(u.pathname)) ||
+  (u.hostname === 'docs.google.com' && /^\/(document|spreadsheets|presentation)\/d\//.test(u.pathname))
+);} catch {return false;}}
 function accountExport(item, origin) {
   const url = item.getURL();
-  return url.startsWith('blob:' + origin + '/') && item.getMimeType() === 'application/json'
-    && item.getFilename() === 'toji-account.json';
+  return url.startsWith('blob:' + origin + '/') && (
+    (item.getMimeType() === 'application/json' && item.getFilename() === 'toji-account.json') ||
+    (item.getMimeType() === 'text/markdown' && item.getFilename() === 'toji-response.md'));
 }
 function authorizationTarget(value) {
   try {

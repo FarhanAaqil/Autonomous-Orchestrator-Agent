@@ -1,0 +1,10 @@
+.mail-view {display:grid;gap:1rem;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.mail-actions {display:flex;flex-wrap:wrap;gap:.5rem}
+.mail-actions input {flex:1;min-width:10rem}
+.mail-actions [aria-pressed=true] {background:#893e26;color:#f8e5ca}
+.mail-view button.mail-row {text-align:left;justify-content:flex-start;line-height:1.55;padding:1rem;white-space:normal;height:auto}
+.mail-view details {padding:1rem;border-left:3px solid #cb9974;background:#bd7a4410}
+.mail-view summary {cursor:pointer;font-weight:600}
+.mail-view p {white-space:pre-wrap;line-height:1.65}
+.mail-view textarea {display:block;margin-top:.6rem;width:100%}
+.mail-view>button:not(.mail-row) {justify-self:start}

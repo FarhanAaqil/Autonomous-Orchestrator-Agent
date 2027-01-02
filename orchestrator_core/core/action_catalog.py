@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from orchestrator_core.exceptions import SecurityPolicyViolationError
 
@@ -14,9 +14,17 @@ class ActionPayload(BaseModel):
 
 
 class EmailPayload(ActionPayload):
+    thread_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{1,64}$")
+    in_reply_to: str | None = Field(default=None, pattern=r"^<[^<>\s]{1,500}>$")
     to_email: str
     subject: str = Field(min_length=1, max_length=998)
     body: str = Field(min_length=1, max_length=100_000)
+
+    @model_validator(mode="after")
+    def complete_thread(self):
+        if bool(self.thread_id) != bool(self.in_reply_to):
+            raise ValueError("Both reply headers are required")
+        return self
 
     @field_validator("to_email")
     @classmethod

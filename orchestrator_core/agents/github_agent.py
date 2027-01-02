@@ -97,7 +97,8 @@ def handle(command: str, metadata: Optional[dict[str, Any]] = None) -> AgentResu
     lower = command.lower().strip()
     meta = dict(metadata or {})
 
-    repo_match = re.search(r"(?:https?://github\.com/)?\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\b", command)
+    repo_match = re.search(r"github\.com/([\w-]+/[\w.-]+)", command, re.I)
+    repo_match = repo_match or re.search(r"(?<![\w./])([\w-]+/[\w.-]+)(?![\w./])", command)
     repo = repo_match.group(1) if repo_match else meta.get("repo")
     write_intent = any(k in lower for k in ("create issue", "open issue", "file issue", "new issue",
                                           "post comment", "add comment", "comment on issue", "comment on pr"))
@@ -144,9 +145,26 @@ def handle(command: str, metadata: Optional[dict[str, Any]] = None) -> AgentResu
             metadata=meta,
         )
 
+    if repo and not any(word in lower for word in ('draft', 'write a', 'generate a')):
+        from orchestrator_core.agents.repository_report import repository_report
+        from orchestrator_core.core.connections import ConnectionUnavailable
+        try:
+            report = repository_report(_api_get, repo, command)
+        except (ConnectionUnavailable, ValueError, KeyError, TypeError):
+            report = "GitHub could not provide these records. Check repository access in Settings."
+        return AgentResult(agent=AGENT_NAME, output=report, metadata=meta)
+    if not repo and re.search(r"\b(pr|pull request|commits?|workflow|diff)\b", lower) and 'draft' not in lower:
+        return AgentResult(agent=AGENT_NAME, output="Which owner/repository should I inspect? Paste a GitHub link.", metadata=meta)
+
     # 2. Free Reads: Live repository list / profile inspection
     if any(k in lower for k in ("list repos", "show repos", "my repos", "github profile", "github stats")):
-        repos = _get_user_repos()
+        from orchestrator_core.core.connections import ConnectionUnavailable
+        try:
+            repos = _get_user_repos()
+        except ConnectionUnavailable:
+            return AgentResult(agent=AGENT_NAME, output="Reconnect GitHub in Settings to read your repositories.", metadata=meta)
+        if not repos:
+            return AgentResult(agent=AGENT_NAME, output="No repositories returned. Check GitHub permissions.", metadata=meta)
         if repos:
             lines = ["### GitHub repositories\n"]
             for r in repos[:8]:
